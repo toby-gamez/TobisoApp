@@ -43,8 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -94,8 +95,14 @@ private val savedFormat = DateTimeFormatter.ofPattern("d. M. 'v' H:mm")
 
 // Grid geometry (web .tt-grid: 92px day column, periods minmax(92px, 1fr), 8px gap, rows min 72px).
 private val DayHeadWidth = 84.dp
-/** The day column once the grid scrolls sideways: just the weekday and date. */
+/** The day column once the grid scrolls sideways: just wide enough for the weekday + date label at full size. */
 private val DayHeadCollapsed = 50.dp
+/** Side padding of the day label in the collapsed column. */
+private val DayLabelPadCollapsed = 4.dp
+/** Widest an all-day event pill gets in the collapsed day column. */
+private val DayEventCollapsed = 40.dp
+/** Scroll distance over which the day column narrows. */
+private val CollapseDistance = 64.dp
 private val CellWidth = 96.dp
 private val Gap = 8.dp
 private val RowMinHeight = 72.dp
@@ -346,14 +353,23 @@ private fun TimetableGrid(
 ) {
     val scroll = rememberScrollState()
     // Scrolled away from the start: the day column shrinks to its minimum so the lessons get the room.
-    val collapsed by remember { derivedStateOf { scroll.value > 0 } }
-    val headWidth by animateDpAsState(if (collapsed) DayHeadCollapsed else DayHeadWidth, label = "ttDayHead")
+    // The day column narrows as the grid scrolls sideways, following the finger over the first CollapseDistance.
+    // Read only in layout/draw (never in composition), so scrolling doesn't recompose the grid every frame.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val collapseDistancePx = with(density) { CollapseDistance.toPx() }
+    val progress: () -> Float = { (scroll.value / collapseDistancePx).coerceIn(0f, 1f) }
+    val headWidth = Modifier.layout { measurable, constraints ->
+        val w = androidx.compose.ui.unit.lerp(DayHeadWidth, DayHeadCollapsed, progress()).roundToPx()
+        val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
     val colors = ttColors()
     val rowWidth = CellWidth * slots.size + Gap * (slots.size - 1)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Gap)) {
         // Period header: number + time, underlined.
         Row {
-            Spacer(Modifier.width(headWidth + Gap))
+            Spacer(headWidth)
+            Spacer(Modifier.width(Gap))
             Row(Modifier.weight(1f).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(Gap)) {
                 slots.forEach { slot ->
                     Column(
@@ -374,7 +390,7 @@ private fun TimetableGrid(
             val date = day.localDate
             val dayEvents = date?.let(eventsFor).orEmpty()
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                DayHead(day, data.isPermanent, dayEvents, slots, onOpenEvent, collapsed, Modifier.width(headWidth).fillMaxHeight())
+                DayHead(day, data.isPermanent, dayEvents, slots, onOpenEvent, progress, headWidth.fillMaxHeight())
                 Spacer(Modifier.width(Gap))
                 Box(Modifier.weight(1f).horizontalScroll(scroll)) {
                     if (day.dayOff) {
@@ -405,7 +421,7 @@ private fun DayHead(
     dayEvents: List<Event>,
     slots: List<TimetableGroups.Slot>,
     onOpenEvent: (Event) -> Unit,
-    collapsed: Boolean,
+    progress: () -> Float,
     modifier: Modifier
 ) {
     val date = day.localDate
@@ -418,19 +434,28 @@ private fun DayHead(
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
         Column(
-            Modifier.clip(RoundedCornerShape(CardRadius))
+            // Always its full size: the column only narrows down to what the label needs.
+            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                .clip(RoundedCornerShape(CardRadius))
                 .background(if (today) scheme.primary else Color.Transparent)
-                .padding(horizontal = if (collapsed) 6.dp else 10.dp, vertical = 5.dp)
+                .padding(vertical = 5.dp)
+                // Side padding shrinks with the column, so the label moves toward the screen edge
+                // (read in layout, so it follows the scroll smoothly).
+                .layout { measurable, constraints ->
+                    val pad = androidx.compose.ui.unit.lerp(10.dp, DayLabelPadCollapsed, progress()).roundToPx()
+                    val placeable = measurable.measure(constraints.offset(horizontal = -pad * 2))
+                    layout(placeable.width + pad * 2, placeable.height) { placeable.place(pad, 0) }
+                }
         ) {
             Text(
                 date?.let { weekdayName(it, TextStyle.SHORT) } ?: "",
                 fontFamily = Baloo2, fontWeight = FontWeight.Bold,
-                fontSize = if (collapsed) 16.sp else 19.sp, lineHeight = if (collapsed) 18.sp else 21.sp, maxLines = 1,
+                fontSize = 19.sp, lineHeight = 21.sp, maxLines = 1,
                 color = if (today) scheme.onPrimary else scheme.onSurface
             )
             if (!permanent && date != null) {
                 Text(
-                    date.format(dayMonth), fontSize = if (collapsed) 11.sp else 13.sp, lineHeight = if (collapsed) 13.sp else 15.sp, maxLines = 1, softWrap = false,
+                    date.format(dayMonth), fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false,
                     color = if (today) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariant
                 )
             }
@@ -441,9 +466,16 @@ private fun DayHead(
             val (bg, fg) = eventColors(e)
             Text(
                 e.title.orEmpty(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.cozyPress(0.94f).clip(RoundedCornerShape(50)).background(bg)
+                modifier = Modifier
+                    // Narrower than the column once it collapses: just the start of the title.
+                    .layout { measurable, constraints ->
+                        val max = androidx.compose.ui.unit.lerp(DayHeadWidth, DayEventCollapsed, progress()).roundToPx()
+                        val placeable = measurable.measure(constraints.copy(maxWidth = minOf(constraints.maxWidth, max)))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    .cozyPress(0.94f).clip(RoundedCornerShape(50)).background(bg)
                     .clickable(onClickLabel = "Otevřít detail události") { onOpenEvent(e) }
-                    .padding(horizontal = if (collapsed) 5.dp else 8.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
             )
         }
         if (headerEvents.size > 2 && !showAll) {
