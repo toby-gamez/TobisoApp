@@ -96,8 +96,9 @@ object AppModule {
     fun provideOfflineRepository(
         @ApplicationContext context: Context,
         offlineDataManager: OfflineDataManager,
-        api: ApiService
-    ): OfflineRepositoryImpl = OfflineRepositoryImpl(context, offlineDataManager, api)
+        api: ApiService,
+        classesRepository: ClassesRepository
+    ): OfflineRepositoryImpl = OfflineRepositoryImpl(context, offlineDataManager, api, classesRepository)
 
     @Provides
     @Singleton

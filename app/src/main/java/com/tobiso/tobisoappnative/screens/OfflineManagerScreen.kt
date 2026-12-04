@@ -58,6 +58,7 @@ fun OfflineManagerScreen(
     val addendumsCount = cacheInfo.addendumsCount
     val exercisesCount = cacheInfo.exercisesCount
     val eventsCount = cacheInfo.eventsCount
+    val timetableWeeks = cacheInfo.timetableWeeks
     val lastUpdateFormatted = cacheInfo.lastUpdateFormatted
     val lastUpdateTimestamp = cacheInfo.lastUpdateTimestamp
     val cacheFresh15 = cacheInfo.cacheFresh15
@@ -155,6 +156,9 @@ fun OfflineManagerScreen(
                             "Dodatky" to (addendumsCount?.toString() ?: "—"),
                             "Cvičení" to (exercisesCount?.toString() ?: "—"),
                             "Události" to (eventsCount?.toString() ?: "—")
+                        ) + listOfNotNull(
+                            // Only with an account: the timetable is for signed-in students.
+                            timetableWeeks?.let { "Rozvrh (týdny)" to it.toString() }
                         )
                         stats.forEachIndexed { index, (label, value) ->
                             if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))

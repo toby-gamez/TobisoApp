@@ -323,6 +323,11 @@ class OfflineDataManager(
         }
     }
 
+    /** Timetable weeks saved for [ownerKey] (any class, any week kind). */
+    suspend fun cachedTimetableWeeks(ownerKey: String?): Int = withContext(Dispatchers.IO) {
+        try { db.jsonCacheDao().countWithPrefix(ownerKey.orEmpty(), "timetable/") } catch (e: Exception) { 0 }
+    }
+
     suspend fun removeJson(ownerKey: String?, key: String) = withContext(Dispatchers.IO) {
         try { db.jsonCacheDao().delete(ownerKey.orEmpty(), key) } catch (e: Exception) { Timber.w(e, "Could not drop cached $key") }
     }

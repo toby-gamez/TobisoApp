@@ -17,7 +17,9 @@ import kotlinx.coroutines.launch
 class OfflineRepositoryImpl(
     private val context: Context,
     private val offlineDataManager: OfflineDataManager,
-    private val api: ApiService
+    private val api: ApiService,
+    /** Saves classes and timetable weeks to the offline cache as it reads them; null skips the timetable. */
+    private val classesRepository: ClassesRepository? = null
 ) {
     companion object {
         private const val MAX_CONCURRENT_EXERCISE_DOWNLOADS = 10
@@ -102,6 +104,7 @@ class OfflineRepositoryImpl(
                 relatedPosts, addendums, exercises
             )
             if (events.isNotEmpty()) offlineDataManager.saveEvents(events)
+            downloadTimetable()
             onProgress(1f)
             true
         } catch (e: Exception) {
@@ -111,6 +114,25 @@ class OfflineRepositoryImpl(
     }
 
     // ── Per-type fetchers ─────────────────────────────────────────────────
+
+    /**
+     * The signed-in student's class timetable (this week, next week, permanent) and the class list, so the
+     * calendar's "Rozvrh" works offline without opening each week first. The repository caches what it reads;
+     * a failure here never fails the whole download.
+     */
+    private suspend fun downloadTimetable() {
+        val repo = classesRepository ?: return
+        if (!com.tobiso.tobisoappnative.model.AuthSession.isSignedIn) return
+        try {
+            repo.getClasses()
+            val classId = repo.getMyClass().getOrNull()?.classId ?: return
+            com.tobiso.tobisoappnative.model.TimetableWeekKind.entries.forEach { week ->
+                repo.getTimetable(classId, week).onFailure { Timber.w(it, "Timetable $week not cached") }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "downloadTimetable failed")
+        }
+    }
 
     private suspend fun fetchCategories(): List<Category> {
         return try {

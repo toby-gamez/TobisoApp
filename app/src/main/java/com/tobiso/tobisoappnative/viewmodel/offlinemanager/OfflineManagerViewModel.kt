@@ -24,6 +24,8 @@ data class CacheInfo(
     val addendumsCount: Int? = null,
     val exercisesCount: Int? = null,
     val eventsCount: Int? = null,
+    /** Saved timetable weeks of the signed-in account; null when signed out (the timetable needs an account). */
+    val timetableWeeks: Int? = null,
     val lastUpdateFormatted: String? = null,
     val lastUpdateTimestamp: Long? = null,
     val cacheFresh15: Boolean? = null
@@ -72,6 +74,8 @@ class OfflineManagerViewModel @Inject constructor(
                     addendumsCount = offlineDataManager.getCachedAddendums()?.size,
                     exercisesCount = offlineDataManager.getCachedExercises()?.size,
                     eventsCount = offlineDataManager.getCachedEvents()?.size,
+                    timetableWeeks = com.tobiso.tobisoappnative.model.AuthSession.ownerKey
+                        ?.let { offlineDataManager.cachedTimetableWeeks(it) },
                     lastUpdateFormatted = offlineDataManager.getLastUpdateFormatted(),
                     lastUpdateTimestamp = offlineDataManager.getLastUpdateTimestamp(),
                     cacheFresh15 = offlineDataManager.isCacheFresh(OfflineDataManager.CACHE_FRESHNESS_MINUTES)

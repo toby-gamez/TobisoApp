@@ -24,11 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.tobiso.tobisoappnative.model.Event
+import com.tobiso.tobisoappnative.model.EventScope
+import com.tobiso.tobisoappnative.components.EventReminderSection
 import com.tobiso.tobisoappnative.viewmodel.CalendarViewModel
 import com.tobiso.tobisoappnative.viewmodel.CalendarIntent
 import com.tobiso.tobisoappnative.viewmodel.CalendarEffect
@@ -250,329 +254,233 @@ private fun Event.isEffectivelyAllDay(): Boolean {
     return startHour == 0 && startMin == 0 && endHour == 23 && endMin == 59
 }
 
+
+private val czech: Locale = Locale.forLanguageTag("cs-CZ")
+
+private fun isSameDay(a: Date, b: Date): Boolean {
+    val ca = Calendar.getInstance().apply { time = a }
+    val cb = Calendar.getInstance().apply { time = b }
+    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+}
+
+/**
+ * The two lines of the "when" block in the event header: the date (or date range) and the time.
+ * Same-day timed events read "Pondělí 7. prosince 2026" / "8:00 – 9:30" instead of repeating the date.
+ */
+internal fun formatEventWhen(start: Date, end: Date, allDay: Boolean): Pair<String, String> {
+    val day = SimpleDateFormat("EEEE d. MMMM yyyy", czech)
+    val dayNoYear = SimpleDateFormat("d. MMMM", czech)
+    val dayWithYear = SimpleDateFormat("d. MMMM yyyy", czech)
+    val clock = SimpleDateFormat("H:mm", czech)
+    val sameYear = Calendar.getInstance().apply { time = start }.get(Calendar.YEAR) ==
+        Calendar.getInstance().apply { time = end }.get(Calendar.YEAR)
+
+    fun range(): String =
+        "${(if (sameYear) dayNoYear else dayWithYear).format(start)} – ${dayWithYear.format(end)}"
+
+    return when {
+        allDay && isSameDay(start, end) -> day.format(start).replaceFirstChar { it.uppercase() } to "Celý den"
+        allDay -> range() to "Celodenní"
+        isSameDay(start, end) -> day.format(start).replaceFirstChar { it.uppercase() } to
+            if (start == end) clock.format(start) else "${clock.format(start)} – ${clock.format(end)}"
+        else -> range() to "od ${clock.format(start)} do ${clock.format(end)}"
+    }
+}
+
+private fun Event.scopeText(): String? = when (eventScope) {
+    EventScope.Global -> "Všichni"
+    EventScope.Class -> className ?: "Třída"
+    EventScope.Group -> listOfNotNull(className, groupName).joinToString(" · ").ifBlank { "Skupina" }
+    EventScope.Personal -> "Jen ty"
+    null -> null
+}
+
 @Composable
 fun EventDetailContent(event: Event, navController: NavHostController? = null) {
-    val scrollState = rememberScrollState()
-    val dateFormat = SimpleDateFormat("EEEE, d. MMMM yyyy", Locale("cs", "CZ"))
-    val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val dateTimeFormat = SimpleDateFormat("d. MMMM yyyy 'v' HH:mm", Locale("cs", "CZ"))
+    val fallback = MaterialTheme.colorScheme.primary
+    val accent = remember(event.getColorSafe(), fallback) {
+        runCatching { Color(android.graphics.Color.parseColor(event.getColorSafe())) }.getOrDefault(fallback)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Hlavní karta s názvem a časem
-        Card(
-            modifier = Modifier.fillMaxWidth().cozyEntrance(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.Top
+        EventHeaderCard(event, accent)
+        EventReminderSection(event = event)
+        EventDetailsCard(event)
+        if (event.themes.isNotEmpty()) EventThemesCard(event, navController)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EventHeaderCard(event: Event, accent: Color) {
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    Card(
+        modifier = Modifier.fillMaxWidth().cozyEntrance(),
+        colors = CardDefaults.cardColors(containerColor = lerp(surface, accent, 0.14f))
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val tags = buildList {
+                event.eventType?.let { add(it.label) }
+                if (event.isInBakalari) add("V Bakalářích")
+                if (event.isLocalSafe()) add("Jen v telefonu")
+            }
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Barevný indikátor
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .background(
-                                color = try {
-                                    Color(android.graphics.Color.parseColor(event.getColorSafe()))
-                                } catch (e: Exception) {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                shape = CircleShape
-                            )
-                            .padding(top = 2.dp)
-                    )
-                    
-                    Spacer(modifier = Modifier.width(12.dp))
-                    
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = event.getTitleSafe(),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
-                        // Datum a čas
-                        if (event.isEffectivelyAllDay()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.CalendarToday,
-                                    contentDescription = "Datum",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Celý den - ${dateFormat.format(event.getStartDateSafe())}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.Schedule,
-                                    contentDescription = "Čas",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Od: ${dateTimeFormat.format(event.getStartDateSafe())}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "Do: ${dateTimeFormat.format(event.getEndDateSafe())}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    tags.forEachIndexed { i, tag -> EventTag(tag, accent, showDot = i == 0 && event.eventType != null) }
                 }
             }
-        }
 
-        com.tobiso.tobisoappnative.components.EventReminderSection(event = event)
+            Text(
+                text = event.getTitleSafe(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
 
-        // Popis události
-        if (!event.description.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth().cozyEntrance(),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.Description,
-                            contentDescription = "Popis",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Popis",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
+            val allDay = event.isEffectivelyAllDay()
+            val (dateLine, timeLine) = formatEventWhen(event.getStartDateSafe(), event.getEndDateSafe(), allDay)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(if (allDay) Icons.Rounded.CalendarToday else Icons.Rounded.Schedule, accent)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(dateLine, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = event.description,
+                        timeLine,
                         style = MaterialTheme.typography.bodyMedium,
-                        lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
+    }
+}
 
-        // Místo události
-        if (!event.location.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth().cozyEntrance(),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.LocationOn,
-                            contentDescription = "Místo",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Místo",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Text(
-                        text = event.location,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+@Composable
+private fun EventTag(text: String, accent: Color, showDot: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showDot) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                Spacer(Modifier.width(6.dp))
             }
+            Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
         }
+    }
+}
 
-        // Opakování události
+@Composable
+private fun IconTile(icon: ImageVector, accent: Color) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun SectionTitle(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private class DetailRow(val icon: ImageVector, val label: String, val value: String, val extra: String? = null)
+
+@Composable
+private fun EventDetailsCard(event: Event) {
+    val rows = buildList {
+        event.description?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.Description, "Popis", it.trim())) }
+        event.location?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.LocationOn, "Místo", it.trim())) }
         if (event.isRecurringSafe() && !event.recurrencePattern.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth().cozyEntrance(),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.Repeat,
-                            contentDescription = "Opakování",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Opakování",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Text(
-                        text = "Opakuje se ${event.getRecurrencePatternCzech()}",
-                        style = MaterialTheme.typography.bodyMedium
+            add(
+                DetailRow(
+                    Icons.Rounded.Repeat, "Opakování", "Opakuje se ${event.getRecurrencePatternCzech()}",
+                    event.recurrenceEndDate?.let { "do ${SimpleDateFormat("d. MMMM yyyy", czech).format(it)}" }
+                )
+            )
+        }
+        event.scopeText()?.let { add(DetailRow(Icons.Rounded.Groups, "Kdo ji vidí", it)) }
+        event.createdByName?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.Person, "Přidal(a)", it)) }
+        add(
+            if (event.isLocalSafe()) DetailRow(Icons.Rounded.Smartphone, "Zdroj", "Místní událost", "uložená jen v tomto telefonu")
+            else DetailRow(Icons.Rounded.Cloud, "Zdroj", "Sdílený kalendář")
+        )
+    }
+
+    Card(modifier = Modifier.fillMaxWidth().cozyEntrance()) {
+        Column(Modifier.padding(20.dp)) {
+            SectionTitle(Icons.Rounded.Info, "Podrobnosti")
+            Spacer(Modifier.height(8.dp))
+            rows.forEachIndexed { i, row ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 32.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                    Icon(
+                        row.icon, contentDescription = null,
+                        modifier = Modifier.size(20.dp).padding(top = 1.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    
-                    if (event.recurrenceEndDate != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Do: ${dateFormat.format(event.recurrenceEndDate)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Kdo událost vidí / kdo ji přidal
-        eventMetaLine(event)?.let { meta ->
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(meta, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-
-        // Témata (články / kategorie, na které se událost vztahuje)
-        if (event.themes.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Témata", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        event.themes.forEach { theme ->
-                            AssistChip(
-                                onClick = {
-                                    when {
-                                        theme.postId != null -> navController?.navigate(PostDetailRoute(postId = theme.postId))
-                                        theme.categoryId != null -> navController?.navigate(CategoryListRoute(categoryName = theme.name))
-                                    }
-                                },
-                                label = { Text(theme.name.ifBlank { "Téma" }) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (theme.postId != null) Icons.Rounded.Article else Icons.Rounded.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(row.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(2.dp))
+                        Text(row.value, style = MaterialTheme.typography.bodyLarge)
+                        row.extra?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Další informace
-        Card(
-            modifier = Modifier.fillMaxWidth().cozyEntrance(),
-            shape = RoundedCornerShape(24.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EventThemesCard(event: Event, navController: NavHostController?) {
+    Card(modifier = Modifier.fillMaxWidth().cozyEntrance()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionTitle(Icons.Rounded.MenuBook, "Témata")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Info,
-                        contentDescription = "Další informace",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                event.themes.forEach { theme ->
+                    AssistChip(
+                        onClick = {
+                            when {
+                                theme.postId != null -> navController?.navigate(PostDetailRoute(postId = theme.postId))
+                                theme.categoryId != null -> navController?.navigate(CategoryListRoute(categoryName = theme.name))
+                            }
+                        },
+                        label = { Text(theme.name.ifBlank { "Téma" }) },
+                        leadingIcon = {
+                            Icon(
+                                if (theme.postId != null) Icons.Rounded.Article else Icons.Rounded.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Další informace",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Typ události:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (event.isEffectivelyAllDay()) "Celodenní" else "Časově vymezená",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Zdroj:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (event.isLocalSafe()) Icons.Rounded.Smartphone else Icons.Rounded.Cloud,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (event.isLocalSafe()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (event.isLocalSafe()) "Místní událost" else "Vzdálená událost",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = if (event.isLocalSafe()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
                 }
             }
         }
