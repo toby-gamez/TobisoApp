@@ -54,6 +54,7 @@ class CalendarViewModel @Inject constructor(
             is CalendarIntent.DeleteStudentEvent -> deleteStudentEvent(intent.eventId)
             CalendarIntent.RefreshMyClass -> refreshMyClass()
             CalendarIntent.LoadAllDuty -> loadAllDuty()
+            is CalendarIntent.LoadWeekEvents -> loadWeekEvents(intent.monday)
             CalendarIntent.CloseAllDuty -> setState { copy(dutyAll = null) }
             CalendarIntent.LoadThemeOptions -> loadThemeOptions()
         }
@@ -121,6 +122,22 @@ class CalendarViewModel @Inject constructor(
             } finally {
                 setState { copy(isLoading = false) }
             }
+        }
+    }
+
+    private fun loadWeekEvents(monday: LocalDate) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val zone = ZoneId.systemDefault()
+            val start = Date.from(monday.atStartOfDay(zone).toInstant())
+            val end = Date.from(monday.plusDays(7).atStartOfDay(zone).minusSeconds(1).toInstant())
+            val events = try {
+                com.tobiso.tobisoappnative.model.RecurrenceExpander.expand(calendarRepo.loadRange(start, end), start, end) +
+                    runCatching { LocalEventManager.expandRecurringEvents(getApplication(), start, end) }.getOrDefault(emptyList())
+            } catch (e: Exception) {
+                Timber.w(e, "Loading the timetable week's events failed")
+                emptyList()
+            }
+            setState { copy(weekEvents = events) }
         }
     }
 
@@ -263,27 +280,38 @@ class CalendarViewModel @Inject constructor(
 
     private fun refreshMyClass() {
         if (!com.tobiso.tobisoappnative.model.AuthSession.isSignedIn) {
-            setState { copy(myClass = null, duty = null, dutyAll = null) }
+            setState { copy(myClass = null, duty = null, dutyAll = null, dutyLoading = false) }
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
             classesRepo.getMyClass().onSuccess { m ->
                 setState { copy(myClass = m) }
                 val approved = m?.membershipStatus == com.tobiso.tobisoappnative.model.ClassMembershipStatus.Approved
-                val duty = if (approved) classesRepo.getDutyOverview().getOrNull() else null
+                if (approved) setState { copy(dutyLoading = true) }
+                val duty = try {
+                    if (approved) classesRepo.getDutyOverview().getOrNull() else null
+                } finally {
+                    setState { copy(dutyLoading = false) }
+                }
                 setState { copy(duty = duty) }
             }
         }
     }
 
     private fun loadAllDuty() {
+        if (currentState.dutyAllLoading) return
+        setState { copy(dutyAllLoading = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val weeks = classesRepo.getDutyWeeks().getOrElse {
-                emitEffect(CalendarEffect.Message(it.message ?: "Rozpis se nepodařilo načíst."))
-                return@launch
+            try {
+                val weeks = classesRepo.getDutyWeeks().getOrElse {
+                    emitEffect(CalendarEffect.Message(it.message ?: "Rozpis se nepodařilo načíst."))
+                    return@launch
+                }
+                val mine = classesRepo.getMyDutyPerson().getOrNull()?.dutyPersonId
+                setState { copy(dutyAll = weeks, myDutyPersonId = mine) }
+            } finally {
+                setState { copy(dutyAllLoading = false) }
             }
-            val mine = classesRepo.getMyDutyPerson().getOrNull()?.dutyPersonId
-            setState { copy(dutyAll = weeks, myDutyPersonId = mine) }
         }
     }
 }

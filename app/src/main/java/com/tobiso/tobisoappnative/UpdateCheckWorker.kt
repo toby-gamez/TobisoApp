@@ -55,7 +55,7 @@ class UpdateCheckWorker(
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33) {
-            NotificationManagerCompat.from(context).notify(3000, builder.build())
+            NotificationManagerCompat.from(context).notify(3003, builder.build()) // 3000–3002 are the calendar digests and the pet
         }
     }
 

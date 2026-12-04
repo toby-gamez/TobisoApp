@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.InputChip
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tobiso.tobisoappnative.model.ClassMembershipStatus
@@ -70,7 +74,8 @@ fun buildStudentEventRequest(
     type: EventType,
     scope: EventScope,
     groupId: Int?,
-    themes: List<EventTheme> = emptyList()
+    themes: List<EventTheme> = emptyList(),
+    isInBakalari: Boolean = false
 ): StudentEventRequest {
     val multiDay = startOfDay(end).after(startOfDay(start))
     return StudentEventRequest(
@@ -81,6 +86,7 @@ fun buildStudentEventRequest(
         type = type.name,
         scope = scope.name,
         groupId = if (scope == EventScope.Group) groupId else null,
+        isInBakalari = isInBakalari,
         themes = themes
     )
 }
@@ -113,6 +119,7 @@ fun StudentEventDialog(
     }
     var groupId by remember { mutableStateOf(initialEvent?.groupId ?: myClass?.groups?.firstOrNull()?.id) }
     var themes by remember { mutableStateOf(initialEvent?.themes.orEmpty()) }
+    var isInBakalari by remember { mutableStateOf(initialEvent?.isInBakalari ?: false) }
     var themeQuery by remember { mutableStateOf("") }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
@@ -120,15 +127,16 @@ fun StudentEventDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
+            modifier = Modifier.fillMaxWidth().padding(16.dp).cozyEntrance(key = "studentEventDialog"),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(Modifier.padding(24.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (initialEvent != null) "Upravit událost" else "Nová událost",
-                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = com.tobiso.tobisoappnative.ui.theme.Baloo2,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold
                     )
                     IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Zavřít") }
@@ -175,6 +183,15 @@ fun StudentEventDialog(
                                 FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text(g.name) })
                             }
                         }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(value = isInBakalari, role = Role.Checkbox, onValueChange = { isInBakalari = it }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = isInBakalari, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Je zapsaná i v Bakalářích", style = MaterialTheme.typography.bodyMedium)
                     }
 
                     Text("Témata (volitelné)", style = MaterialTheme.typography.labelLarge)
@@ -229,7 +246,7 @@ fun StudentEventDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Zrušit") }
                     Button(
-                        onClick = { onSave(buildStudentEventRequest(title, description, start, end, type, scope, groupId, themes)) },
+                        onClick = { onSave(buildStudentEventRequest(title, description, start, end, type, scope, groupId, themes, isInBakalari)) },
                         enabled = title.isNotBlank() && (scope != EventScope.Group || groupId != null),
                         modifier = Modifier.weight(1f)
                     ) { Text(if (initialEvent != null) "Uložit" else "Přidat") }

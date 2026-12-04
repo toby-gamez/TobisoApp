@@ -286,6 +286,45 @@ class OfflineDataManager(
     /** Drops the cached class/group/personal events of one account (called when it signs out). */
     suspend fun purgeOwnedEvents(ownerKey: String) = withContext(Dispatchers.IO) {
         try { eventDao.deleteOwnedBy(ownerKey) } catch (e: Exception) { Timber.w(e, "Could not purge events of $ownerKey") }
+        try { db.jsonCacheDao().deleteOwnedBy(ownerKey) } catch (e: Exception) { Timber.w(e, "Could not purge cached data of $ownerKey") }
+    }
+
+    // ── JSON cache (classes, duty, timetable) ────────────────────────────────
+
+    /** A cached server response with the time it was saved. */
+    data class Cached<T>(val value: T, val savedAt: Long)
+
+    private val cacheJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** Saves [value] under [key] for [ownerKey] (null = shared by everyone). Never throws. */
+    suspend fun <T> putJson(
+        ownerKey: String?, key: String, value: T, serializer: kotlinx.serialization.KSerializer<T>
+    ) = withContext(Dispatchers.IO) {
+        try {
+            db.jsonCacheDao().put(
+                com.tobiso.tobisoappnative.db.entity.JsonCacheEntity(
+                    ownerKey.orEmpty(), key, cacheJson.encodeToString(serializer, value), System.currentTimeMillis()
+                )
+            )
+        } catch (e: Exception) {
+            Timber.w(e, "Could not cache $key")
+        }
+    }
+
+    /** What [putJson] saved, or null when nothing (readable) is there. */
+    suspend fun <T> getJson(
+        ownerKey: String?, key: String, serializer: kotlinx.serialization.KSerializer<T>
+    ): Cached<T>? = withContext(Dispatchers.IO) {
+        try {
+            db.jsonCacheDao().get(ownerKey.orEmpty(), key)?.let { Cached(cacheJson.decodeFromString(serializer, it.json), it.savedAt) }
+        } catch (e: Exception) {
+            Timber.w(e, "Could not read cached $key")
+            null
+        }
+    }
+
+    suspend fun removeJson(ownerKey: String?, key: String) = withContext(Dispatchers.IO) {
+        try { db.jsonCacheDao().delete(ownerKey.orEmpty(), key) } catch (e: Exception) { Timber.w(e, "Could not drop cached $key") }
     }
 
     suspend fun saveMyEventsInRange(

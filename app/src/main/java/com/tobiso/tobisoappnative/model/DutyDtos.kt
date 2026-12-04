@@ -25,7 +25,9 @@ data class DutyWeek(
     /** ISO date (yyyy-MM-dd) of the Monday. */
     val weekStart: String,
     @Serializable(with = LenientStringSerializer::class) val kind: String = "Regular",
-    val pair: DutyPair? = null
+    val pair: DutyPair? = null,
+    /** The admin swapped this week's pair with a neighbouring week ("prohozeno"). */
+    val swapped: Boolean = false
 ) {
     val isPenalty: Boolean get() = kind.equals("Penalty", ignoreCase = true) || kind == "1"
     val monday: LocalDate? get() = runCatching { LocalDate.parse(weekStart.take(10)) }.getOrNull()

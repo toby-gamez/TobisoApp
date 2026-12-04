@@ -112,3 +112,24 @@ fun LinearProgressIndicator(
     strokeCap: StrokeCap = ProgressIndicatorDefaults.LinearStrokeCap,
     gapSize: Dp = ProgressIndicatorDefaults.LinearIndicatorTrackGapSize
 ) = androidx.compose.material3.LinearProgressIndicator(modifier, color, trackColor, strokeCap, gapSize)
+
+/** Drop-in `FilterChip` with the cozy defaults: pill shape and a springy squish on press. */
+@Composable
+fun FilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    shape: Shape = CozyButtonShape,
+    colors: androidx.compose.material3.SelectableChipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(),
+    elevation: androidx.compose.material3.SelectableChipElevation? = androidx.compose.material3.FilterChipDefaults.filterChipElevation(),
+    border: BorderStroke? = androidx.compose.material3.FilterChipDefaults.filterChipBorder(enabled, selected),
+    interactionSource: MutableInteractionSource? = null
+) = androidx.compose.material3.FilterChip(
+    selected = selected, onClick = onClick, label = label, modifier = modifier.cozyPress(0.93f), enabled = enabled,
+    leadingIcon = leadingIcon, trailingIcon = trailingIcon, shape = shape, colors = colors, elevation = elevation,
+    border = border, interactionSource = interactionSource
+)

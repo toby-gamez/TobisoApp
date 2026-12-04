@@ -161,6 +161,14 @@ fun AppNavHost(
         ) {
             AboutScreen(navController = navController)
         }
+        composable<NotificationSettingsRoute>(
+            enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(400)) },
+            exitTransition = { slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(400)) },
+            popEnterTransition = { slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(400)) },
+            popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(400)) }
+        ) {
+            com.tobiso.tobisoappnative.screens.NotificationSettingsScreen(navController = navController)
+        }
         composable<FavoritesRoute>(
             enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(400)) },
             exitTransition = { slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(400)) },

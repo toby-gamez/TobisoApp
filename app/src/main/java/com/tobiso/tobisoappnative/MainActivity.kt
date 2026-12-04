@@ -40,8 +40,9 @@ class MainActivity : ComponentActivity() {
         addTodayToStreak(this)
 
         val navigateTo = intent?.getStringExtra("navigate_to")
+        val eventId = intent?.takeIf { navigateTo == "event" && it.hasExtra("event_id") }?.getIntExtra("event_id", 0)
         setContent {
-            TobisoApp(navigateTo = navigateTo)
+            TobisoApp(navigateTo = navigateTo, eventId = eventId)
         }
 
         NotificationScheduler.scheduleAll(this)

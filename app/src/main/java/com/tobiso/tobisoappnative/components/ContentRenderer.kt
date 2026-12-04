@@ -263,6 +263,7 @@ fun ElementRenderer(
         is ContentElement.Graph -> GraphView(element.source)
         is ContentElement.Flowchart -> FlowchartView(element.source)
         is ContentElement.Venn -> VennView(element.source)
+        is ContentElement.Er -> com.tobiso.tobisoappnative.components.graph.ErView(element.source)
         is ContentElement.BoxDiagram -> BoxDiagramView(element)
         is ContentElement.Document -> {
             DisableSelection {

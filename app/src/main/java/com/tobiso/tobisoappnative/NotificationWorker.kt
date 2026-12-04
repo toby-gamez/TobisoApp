@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.tobiso.tobisoappnative.notifications.NotificationKind
+import com.tobiso.tobisoappnative.notifications.NotificationPrefs
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -25,6 +27,8 @@ class NotificationWorker(
     override suspend fun doWork(): Result {
         val hour = inputData.getInt("hour", 17)
         val isCritical = inputData.getBoolean("critical", false)
+        val kind = if (isCritical) NotificationKind.STUDY_CRITICAL else NotificationKind.STUDY
+        if (!NotificationPrefs.isEnabled(context, kind)) return Result.success()
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         
         val wasAppOpenedToday = checkIfAppWasOpenedToday(context, today)

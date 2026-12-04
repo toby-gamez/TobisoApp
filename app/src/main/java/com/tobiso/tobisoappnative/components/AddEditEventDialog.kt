@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tobiso.tobisoappnative.model.Event
@@ -74,9 +75,10 @@ fun AddEditEventDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
+                .padding(16.dp)
+                .cozyEntrance(key = "addEditEventDialog"),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
                 modifier = Modifier
@@ -91,7 +93,8 @@ fun AddEditEventDialog(
                 ) {
                     Text(
                         text = if (initialEvent != null) "Upravit událost" else "Nová událost",
-                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = com.tobiso.tobisoappnative.ui.theme.Baloo2,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold
                     )
                     
@@ -193,6 +196,7 @@ fun AddEditEventDialog(
                         ) {
                             // Datum
                             OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { showStartDatePicker = true }
@@ -216,6 +220,7 @@ fun AddEditEventDialog(
                             // Čas (pouze pokud není celý den)
                             if (!isAllDay) {
                                 OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.clickable { showStartTimePicker = true }
                                 ) {
                                     Row(
@@ -249,6 +254,7 @@ fun AddEditEventDialog(
                         ) {
                             // Datum
                             OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { showEndDatePicker = true }
@@ -272,6 +278,7 @@ fun AddEditEventDialog(
                             // Čas (pouze pokud není celý den)
                             if (!isAllDay) {
                                 OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.clickable { showEndTimePicker = true }
                                 ) {
                                     Row(
@@ -300,6 +307,7 @@ fun AddEditEventDialog(
                         )
                         
                         OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { showColorPicker = true }
@@ -397,6 +405,7 @@ fun AddEditEventDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedCard(
+                                shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable { showRecurrenceEndDatePicker = true }

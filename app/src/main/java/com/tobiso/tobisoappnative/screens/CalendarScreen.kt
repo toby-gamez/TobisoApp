@@ -3,9 +3,10 @@ package com.tobiso.tobisoappnative.screens
 import com.tobiso.tobisoappnative.components.IconButton
 
 import com.tobiso.tobisoappnative.components.TextButton
+import com.tobiso.tobisoappnative.components.Button
 
 import com.tobiso.tobisoappnative.components.OutlinedButton
-import androidx.compose.material3.Card
+import com.tobiso.tobisoappnative.components.Card
 import timber.log.Timber
 
 import com.tobiso.tobisoappnative.navigation.EventDetailRoute
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import com.tobiso.tobisoappnative.components.*
 import androidx.compose.ui.layout.layout
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.NavHostController
 import com.tobiso.tobisoappnative.model.Event
 import com.tobiso.tobisoappnative.model.EventScope
@@ -170,6 +174,9 @@ fun CalendarScreen(
     val inClass = state.myClass?.membershipStatus == com.tobiso.tobisoappnative.model.ClassMembershipStatus.Approved
     val myUserId = if (signedIn) AuthSession.userId else null
     var showStudentDialog by remember { mutableStateOf(false) }
+    // "Měsíc / Rozvrh": the class timetable is for signed-in students only, like on the web.
+    var showTimetable by rememberSaveable { mutableStateOf(false) }
+    val timetableVm: com.tobiso.tobisoappnative.viewmodel.timetable.TimetableViewModel = hiltViewModel()
     var showAddChooser by remember { mutableStateOf(false) }
     var editingStudentEvent by remember { mutableStateOf<Event?>(null) }
 
@@ -282,26 +289,35 @@ fun CalendarScreen(
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { showFilterDropdown = true }
+                            modifier = Modifier
+                                .cozyPress(0.93f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .clickable { showFilterDropdown = true }
+                                .padding(start = 10.dp, end = 14.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.FilterList,
                                 contentDescription = "Filtrovat události",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = currentFilter.displayName,
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
+                            CozySwap(currentFilter.displayName) { name ->
+                                Text(
+                                    text = name,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         
                         DropdownMenu(
                             expanded = showFilterDropdown,
-                            onDismissRequest = { showFilterDropdown = false }
+                            onDismissRequest = { showFilterDropdown = false },
+                            shape = RoundedCornerShape(20.dp)
                         ) {
                             EventFilter.entries.filter { (!it.needsAccount || signedIn) && (!it.needsClass || inClass) }.forEach { filter ->
                                 DropdownMenuItem(
@@ -352,18 +368,52 @@ fun CalendarScreen(
                 )
                 }
                 Spacer(Modifier.height(14.dp))
-                state.duty?.let { duty ->
-                    com.tobiso.tobisoappnative.components.DutyBanner(
-                        duty = duty,
-                        onShowAll = { viewModel.onIntent(CalendarIntent.LoadAllDuty) }
+                val dutyShown = state.duty ?: if (state.dutyLoading) DutyLoadingMarker else null
+                androidx.compose.animation.Crossfade(dutyShown, label = "dutyBanner") { shown ->
+                    when (shown) {
+                        null -> Unit
+                        DutyLoadingMarker -> Column {
+                            com.tobiso.tobisoappnative.components.DutyBannerLoading()
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        is com.tobiso.tobisoappnative.model.DutyOverview -> Column {
+                            com.tobiso.tobisoappnative.components.DutyBanner(
+                                duty = shown,
+                                onShowAll = { viewModel.onIntent(CalendarIntent.LoadAllDuty) },
+                                loadingAll = state.dutyAllLoading
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+                    }
+                }
+                if (signedIn) {
+                    com.tobiso.tobisoappnative.components.CalendarViewSwitch(
+                        timetable = showTimetable,
+                        onChange = { showTimetable = it }
                     )
                     Spacer(Modifier.height(14.dp))
                 }
+                if (signedIn && showTimetable) {
+                    val ttState by timetableVm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { timetableVm.onIntent(com.tobiso.tobisoappnative.viewmodel.timetable.TimetableIntent.Open) }
+                    // Tests and other events of the shown week, also when it reaches into another month.
+                    val ttMonday = ttState.data?.takeIf { !it.isPermanent }?.days?.firstOrNull()?.localDate
+                    LaunchedEffect(ttMonday, user, events) { ttMonday?.let { viewModel.onIntent(CalendarIntent.LoadWeekEvents(it)) } }
+                    com.tobiso.tobisoappnative.components.TimetableSection(
+                        state = ttState,
+                        onIntent = timetableVm::onIntent,
+                        eventsFor = { d ->
+                            viewModel.getEventsForDay(state.weekEvents, d.year, d.monthValue - 1, d.dayOfMonth)
+                                .filter { currentFilter.matches(it) }
+                        },
+                        onOpenEvent = { ev -> navController?.navigate(EventDetailRoute(eventId = ev.id)) }
+                    )
+                } else {
                 // Header s navigací měsíců
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().cozyEntrance(key = "calendarMonth")
                 ) {
                 Column(Modifier.padding(12.dp)) {
                 CalendarHeader(
@@ -389,29 +439,19 @@ fun CalendarScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (isLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text("Načítání událostí...")
-                        }
-                    }
+                    CozyLoading(label = "Načítám události…")
                 } else if (error != null) {
                     Card(
                         modifier = Modifier.fillMaxWidth().cozyEntrance(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        elevation = CardDefaults.cardElevation(0.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(24.dp)
                     ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Rounded.Close,
+                                Icons.Rounded.ErrorOutline,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(20.dp)
@@ -423,12 +463,33 @@ fun CalendarScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
+                        Button(onClick = { viewModel.onIntent(CalendarIntent.LoadEventsForMonth(currentYear, currentMonth)) }) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Zkusit znovu")
+                        }
+                        }
                     }
                 } else {
-                    // Kalendářní mřížka
+                    // Kalendářní mřížka – při změně měsíce vjede z příslušné strany
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = currentYear * 12 + currentMonth,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (androidx.compose.animation.slideInHorizontally(
+                                androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                            ) { it / 3 * dir } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)))
+                                .togetherWith(
+                                    androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(180)) { -it / 3 * dir } +
+                                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
+                                )
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
+                        },
+                        label = "calendarMonth"
+                    ) { ym ->
                     CalendarGrid(
-                        currentMonth = currentMonth,
-                        currentYear = currentYear,
+                        currentMonth = ym % 12,
+                        currentYear = ym / 12,
                         events = events,
                         viewModel = viewModel,
                         eventFilter = currentFilter,
@@ -442,6 +503,7 @@ fun CalendarScreen(
                             if (signedIn) showAddChooser = true else showAddEventDialog = true
                         }
                     )
+                    }
                 }
                 }
                 }
@@ -457,6 +519,7 @@ fun CalendarScreen(
                             Text(kind.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
                 }
 
                 // Detail vybraného dne
@@ -506,7 +569,8 @@ fun CalendarScreen(
                         .filter { currentFilter.matches(it) && (it.startDate?.let { d -> !d.before(startOfToday) } == true) }
                         .sortedBy { it.startDate }
                         .take(4)
-                    if (upcoming.isNotEmpty()) {
+                    // "Nejbližší" belongs to the month view only, not under the timetable.
+                    if (upcoming.isNotEmpty() && !(signedIn && showTimetable)) {
                         SectionLabel("Nejbližší", Modifier.padding(horizontal = 0.dp))
                         GroupedList {
                             upcoming.forEachIndexed { index, ev ->
@@ -517,6 +581,7 @@ fun CalendarScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .cozyPress(0.98f)
                                         .clickable { navController?.navigate(EventDetailRoute(eventId = ev.id)) }
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -579,7 +644,9 @@ fun CalendarScreen(
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp),
+                .padding(16.dp)
+                .cozyEntrance(key = "calendarFab", index = 3)
+                .cozyPress(0.93f),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = RoundedCornerShape(20.dp)
@@ -728,12 +795,14 @@ fun CalendarHeader(
             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Předchozí měsíc")
         }
 
-        Text(
-            text = "${monthNames[currentMonth]} $currentYear",
-            fontFamily = com.tobiso.tobisoappnative.ui.theme.Baloo2,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        CozySwap(targetState = "${monthNames[currentMonth]} $currentYear") { title ->
+            Text(
+                text = title,
+                fontFamily = com.tobiso.tobisoappnative.ui.theme.Baloo2,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
 
         IconButton(onClick = onNextMonth) {
             Icon(Icons.Rounded.ChevronRight, contentDescription = "Další měsíc")
@@ -867,6 +936,7 @@ fun CalendarDay(
         modifier = Modifier
             .aspectRatio(1f)
             .padding(2.dp)
+            .cozyPress(0.86f)
             .clip(CircleShape)
             .background(if (isToday) scheme.primary else if (dayOff) dayOffColor!!.copy(alpha = 0.3f) else Color.Transparent)
             .then(if (isSelected && !isToday) Modifier.border(2.dp, scheme.primary, CircleShape) else Modifier)
@@ -904,7 +974,7 @@ fun DateDetailCard(
     val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     Card(
-        modifier = Modifier.fillMaxWidth().cozyEntrance(),
+        modifier = Modifier.fillMaxWidth().cozyEntrance(key = "dateDetail-${date.time}").animateContentSize(),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -949,8 +1019,9 @@ fun DateDetailCard(
                 Spacer(modifier = Modifier.height(8.dp))
                 
                 Column {
-                    events.forEach { event ->
+                    events.forEachIndexed { index, event ->
                         EventItem(
+                            modifier = Modifier.cozyEntrance(key = "dateEvent-${date.time}-${event.id}", index = index + 1),
                             event = event,
                             timeFormat = timeFormat,
                             onClick = {
@@ -974,17 +1045,16 @@ fun EventItem(
     timeFormat: SimpleDateFormat,
     onClick: () -> Unit = {},
     onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = MaterialTheme.colorScheme.surface
         ),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(0.dp)
+        shape = RoundedCornerShape(20.dp)
     ) {
         Column(
             modifier = Modifier.padding(12.dp)
@@ -1173,6 +1243,7 @@ fun EventItem(
 internal fun eventMetaLine(event: Event): String? {
     val parts = buildList {
         event.eventType?.let { add(it.label) }
+        if (event.isInBakalari) add("V Bakalářích")
         when (event.eventScope) {
             EventScope.Class -> add(event.className ?: "Třída")
             EventScope.Group -> add(listOfNotNull(event.className, event.groupName).joinToString(" · ").ifBlank { "Skupina" })
@@ -1182,7 +1253,7 @@ internal fun eventMetaLine(event: Event): String? {
         event.createdByName?.takeIf { it.isNotBlank() }?.let { add(it) }
     }
     // A plain global admin event ("Volno" for everyone) needs no label.
-    return parts.takeIf { event.eventScope != null && event.eventScope != EventScope.Global || event.isStudentCreated }
+    return parts.takeIf { event.eventScope != null && event.eventScope != EventScope.Global || event.isStudentCreated || event.isInBakalari }
         ?.joinToString(" · ")
 }
 
@@ -1194,3 +1265,5 @@ private fun isToday(date: Date): Boolean {
     return today.get(Calendar.YEAR) == targetCalendar.get(Calendar.YEAR) &&
            today.get(Calendar.DAY_OF_YEAR) == targetCalendar.get(Calendar.DAY_OF_YEAR)
 }
+/** Crossfade key for the duty banner skeleton while the duty overview loads. */
+private object DutyLoadingMarker

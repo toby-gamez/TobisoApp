@@ -37,6 +37,9 @@ object OfflineManagerRoute
 object AboutRoute
 
 @Serializable
+object NotificationSettingsRoute
+
+@Serializable
 object FavoritesRoute
 
 @Serializable

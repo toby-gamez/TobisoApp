@@ -16,7 +16,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.tobiso.tobisoappnative.di.injectedApiService
 import com.tobiso.tobisoappnative.model.Event
+import com.tobiso.tobisoappnative.model.EventType
 import com.tobiso.tobisoappnative.model.LocalEventManager
+import com.tobiso.tobisoappnative.notifications.DigestDay
+import com.tobiso.tobisoappnative.notifications.NotificationKind
+import com.tobiso.tobisoappnative.notifications.NotificationPrefs
+import com.tobiso.tobisoappnative.notifications.buildEventDigest
 // Converted to CoroutineWorker: no runBlocking needed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,110 +54,39 @@ class EventNotificationWorker(
     }
 
     private suspend fun handleTomorrowEventsNotification() {
+        if (!NotificationPrefs.isEnabled(context, NotificationKind.TOMORROW_EVENTS)) return
         try {
-            val tomorrow = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_MONTH, 1)
-            }
-
-            Timber.d("=== TOMORROW NOTIFICATION CHECK ===")
-            Timber.d("Date: ${SimpleDateFormat("yyyy-MM-dd EEEE", Locale.getDefault()).format(tomorrow.time)}")
-
+            val tomorrow = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }
             val events = getEventsForDate(tomorrow.time)
-            Timber.d("Found ${events.size} events for tomorrow")
-
-            if (events.isNotEmpty()) {
-                val title = "Zítra máš volno! 🎉"
-                val content = when {
-                    events.size == 1 -> "Máš ${events.first().getTitleSafe()}"
-                    events.size <= 3 -> events.joinToString(", ") { it.getTitleSafe() }
-                    else -> "${events.take(2).joinToString(", ") { it.getTitleSafe() }} a další..."
-                }
-
-                showEventNotification(
-                    notificationId = 3000,
-                    channelId = "tobiso_events_tomorrow",
-                    channelName = "Zítřejší volno",
-                    title = title,
-                    content = content,
-                    isCritical = false
-                )
-            } else {
-                showEventNotification(
-                    notificationId = 3000,
-                    channelId = "tobiso_events_tomorrow",
-                    channelName = "Zítřejší škola",
-                    title = "Zítra jdeš do školy 📚",
-                    content = "Připrav si věci a nezapomeň na úkoly!",
-                    isCritical = false
-                )
-            }
+            Timber.d("Tomorrow digest: ${events.size} events")
+            val digest = buildEventDigest(events, DigestDay.TOMORROW, NotificationPrefs.load(context).schoolDayDigest) ?: return
+            showEventNotification(
+                notificationId = 3000,
+                channelId = "tobiso_events_tomorrow",
+                channelName = "Přehled zítřka",
+                title = digest.title,
+                content = digest.content,
+                isCritical = false
+            )
         } catch (e: Exception) {
             Timber.e(e, "Error loading tomorrow events")
         }
     }
 
     private suspend fun handleTodayEventsNotification() {
+        if (!NotificationPrefs.isEnabled(context, NotificationKind.TODAY_EVENTS)) return
         try {
-            val today = Calendar.getInstance().time
-            Timber.d("=== TODAY NOTIFICATION CHECK ===")
-            Timber.d("Date: ${SimpleDateFormat("yyyy-MM-dd EEEE", Locale.getDefault()).format(today)}")
-
-            val events = getEventsForDate(today)
-            Timber.d("Found ${events.size} events for today")
-
-            if (events.isNotEmpty()) {
-                val title = "Dnes máš volno! 🎉"
-                val content = when {
-                    events.size == 1 -> {
-                        val event = events.first()
-                        if (event.isAllDaySafe()) {
-                            "${event.getTitleSafe()} (celý den)"
-                        } else {
-                            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(event.getStartDateSafe())
-                            "${event.getTitleSafe()} v $timeStr"
-                        }
-                    }
-                    events.size <= 3 -> {
-                        events.joinToString("\n") { event ->
-                            if (event.isAllDaySafe()) {
-                                "• ${event.getTitleSafe()}"
-                            } else {
-                                val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(event.getStartDateSafe())
-                                "• ${event.getTitleSafe()} ($timeStr)"
-                            }
-                        }
-                    }
-                    else -> {
-                        val firstEvents = events.take(2).joinToString("\n") { event ->
-                            if (event.isAllDaySafe()) {
-                                "• ${event.getTitleSafe()}"
-                            } else {
-                                val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(event.getStartDateSafe())
-                                "• ${event.getTitleSafe()} ($timeStr)"
-                            }
-                        }
-                        "$firstEvents\n• a další ${events.size - 2} ${getEventCountText(events.size - 2)}..."
-                    }
-                }
-
-                showEventNotification(
-                    notificationId = 3001,
-                    channelId = "tobiso_events_today",
-                    channelName = "Dnešní volno",
-                    title = title,
-                    content = content,
-                    isCritical = false
-                )
-            } else {
-                showEventNotification(
-                    notificationId = 3001,
-                    channelId = "tobiso_events_today",
-                    channelName = "Dnešní škola",
-                    title = "Dnes jdeš do školy 📚",
-                    content = "Hodně štěstí a užij si den ve škole!",
-                    isCritical = false
-                )
-            }
+            val events = getEventsForDate(Calendar.getInstance().time)
+            Timber.d("Today digest: ${events.size} events")
+            val digest = buildEventDigest(events, DigestDay.TODAY, NotificationPrefs.load(context).schoolDayDigest) ?: return
+            showEventNotification(
+                notificationId = 3001,
+                channelId = "tobiso_events_today",
+                channelName = "Přehled dne",
+                title = digest.title,
+                content = digest.content,
+                isCritical = false
+            )
         } catch (e: Exception) {
             Timber.e(e, "Error loading today events")
         }
@@ -239,14 +173,6 @@ class EventNotificationWorker(
         // Standardní logika pro rozpětí událostí
         return (eventStart.before(targetDayEnd) || eventStart == targetDayEnd) &&
                (eventEnd.after(targetDayStart) || eventEnd == targetDayStart)
-    }
-
-    private fun getEventCountText(count: Int): String {
-        return when (count) {
-            1 -> "událost"
-            2, 3, 4 -> "události" 
-            else -> "událostí"
-        }
     }
 
     private fun showEventNotification(
@@ -344,7 +270,8 @@ class EventNotificationWorker(
                     isRecurring = false,
                     recurrencePattern = null,
                     recurrenceEndDate = null,
-                    isLocal = true
+                    isLocal = true,
+                    type = EventType.DayOff.name
                 )
                 
                 return listOf(weekendEvent)
@@ -374,7 +301,8 @@ class EventNotificationWorker(
                     isRecurring = false,
                     recurrencePattern = null,
                     recurrenceEndDate = null,
-                    isLocal = true
+                    isLocal = true,
+                    type = EventType.DayOff.name
                 ))
             }
             
@@ -385,8 +313,8 @@ class EventNotificationWorker(
     private fun createNotificationChannel(channelId: String, channelName: String, isCritical: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val descriptionText = when (channelId) {
-                "tobiso_events_today" -> "Upozornění na dnešní volno nebo školu"
-                "tobiso_events_tomorrow" -> "Upozornění na zítřejší volno nebo školu"
+                "tobiso_events_today" -> "Ranní přehled dne: volno, testy, úkoly nebo škola"
+                "tobiso_events_tomorrow" -> "Večerní přehled zítřka: volno, testy, úkoly nebo škola"
                 else -> "Notifikace o školním kalendáři"
             }
             val importance = if (isCritical) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT

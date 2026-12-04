@@ -13,6 +13,8 @@ data class Event(
     @SerialName("endDate") @Serializable(with = DateSerializer::class) val endDate: Date? = null,
     @SerialName("isAllDay") val isAllDay: Boolean? = null,
     val location: String? = null,
+    /** Also entered in Bakaláři (the school's system); the calendar says so ("V Bakalářích"). */
+    val isInBakalari: Boolean = false,
     val color: String? = null,
     @SerialName("isRecurring") val isRecurring: Boolean? = null,
     @SerialName("recurrencePattern") val recurrencePattern: String? = null,

@@ -5,29 +5,57 @@ import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.tobiso.tobisoappnative.notifications.NotificationKind
+import com.tobiso.tobisoappnative.notifications.NotificationPrefs
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 object NotificationScheduler {
 
-    fun scheduleAll(context: Context) {
-        schedulePeriodicNotification(context, 17, 0, isCritical = false, "notification_17")
-        schedulePeriodicNotification(context, 20, 0, isCritical = true, "notification_20")
-        schedulePeriodicEventNotification(context, 18, 0, "tomorrow_events", "events_tomorrow")
-        schedulePeriodicEventNotification(context, 6, 30, "today_events", "events_today")
-        schedulePetReminder(context)
+    private fun uniqueName(kind: NotificationKind) = when (kind) {
+        NotificationKind.STUDY -> "notification_17"
+        NotificationKind.STUDY_CRITICAL -> "notification_20"
+        NotificationKind.TOMORROW_EVENTS -> "events_tomorrow"
+        NotificationKind.TODAY_EVENTS -> "events_today"
+        NotificationKind.PET -> "pet_reminder"
     }
 
-    private fun schedulePetReminder(context: Context) {
+    /** At app start: enqueue what is enabled and missing, keep what already runs. */
+    fun scheduleAll(context: Context) = apply(context, ExistingPeriodicWorkPolicy.KEEP)
+
+    /** After the user changed settings: replace the periodic work so new times take effect. */
+    fun reschedule(context: Context) = apply(context, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE)
+
+    private fun apply(context: Context, policy: ExistingPeriodicWorkPolicy) {
+        val settings = NotificationPrefs.load(context)
+        val wm = WorkManager.getInstance(context)
+        for (kind in NotificationKind.entries) {
+            val s = settings[kind]
+            if (!s.enabled) {
+                wm.cancelUniqueWork(uniqueName(kind))
+                continue
+            }
+            when (kind) {
+                NotificationKind.STUDY -> schedulePeriodicNotification(context, s.hour, s.minute, isCritical = false, uniqueName(kind), policy)
+                NotificationKind.STUDY_CRITICAL -> schedulePeriodicNotification(context, s.hour, s.minute, isCritical = true, uniqueName(kind), policy)
+                NotificationKind.TOMORROW_EVENTS -> schedulePeriodicEventNotification(context, s.hour, s.minute, "tomorrow_events", uniqueName(kind), policy)
+                NotificationKind.TODAY_EVENTS -> schedulePeriodicEventNotification(context, s.hour, s.minute, "today_events", uniqueName(kind), policy)
+                // The pet has no time of day; toggling it on or off never needs a replace.
+                NotificationKind.PET -> schedulePetReminder(context, uniqueName(kind))
+            }
+        }
+    }
+
+    private fun schedulePetReminder(context: Context, uniqueName: String) {
         val request = PeriodicWorkRequestBuilder<PetReminderWorker>(4, TimeUnit.HOURS)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "pet_reminder", ExistingPeriodicWorkPolicy.KEEP, request
+            uniqueName, ExistingPeriodicWorkPolicy.KEEP, request
         )
     }
 
     private fun schedulePeriodicNotification(
-        context: Context, hour: Int, minute: Int, isCritical: Boolean, uniqueName: String
+        context: Context, hour: Int, minute: Int, isCritical: Boolean, uniqueName: String, policy: ExistingPeriodicWorkPolicy
     ) {
         val initialDelay = calculateInitialDelay(hour, minute)
         val data = Data.Builder()
@@ -38,13 +66,11 @@ object NotificationScheduler {
             .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
             .setInputData(data)
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            uniqueName, ExistingPeriodicWorkPolicy.KEEP, request
-        )
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(uniqueName, policy, request)
     }
 
     private fun schedulePeriodicEventNotification(
-        context: Context, hour: Int, minute: Int, notificationType: String, uniqueName: String
+        context: Context, hour: Int, minute: Int, notificationType: String, uniqueName: String, policy: ExistingPeriodicWorkPolicy
     ) {
         val initialDelay = calculateInitialDelay(hour, minute)
         val data = Data.Builder()
@@ -56,9 +82,7 @@ object NotificationScheduler {
             .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
             .setInputData(data)
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            uniqueName, ExistingPeriodicWorkPolicy.KEEP, request
-        )
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(uniqueName, policy, request)
     }
 
     private fun calculateInitialDelay(hour: Int, minute: Int): Long {

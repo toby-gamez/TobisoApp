@@ -192,6 +192,13 @@ fun ProfileScreen(navController: NavController) {
                     item {
                         ProfileNavGroup {
                             ProfileNavRow(
+                                icon = Icons.Rounded.Notifications,
+                                title = "Oznámení",
+                                subtitle = "Co a kdy ti má aplikace připomínat",
+                                onClick = { navController.navigate(com.tobiso.tobisoappnative.navigation.NotificationSettingsRoute) }
+                            )
+                            ProfileDivider()
+                            ProfileNavRow(
                                 icon = Icons.Rounded.CloudDownload,
                                 title = "Offline data",
                                 subtitle = "Správa a stažení offline dat",

@@ -2,6 +2,7 @@ package com.tobiso.tobisoappnative.components
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -162,4 +163,77 @@ fun CozyTabs(
             }
         }
     }
+}
+
+/**
+ * Cozy loading indicator: three soft dots that bob one after another, with an optional caption.
+ * Use instead of a bare CircularProgressIndicator for content that is loading in place.
+ */
+@androidx.compose.runtime.Composable
+fun CozyLoading(modifier: Modifier = Modifier, label: String? = null) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "cozyLoading")
+    androidx.compose.foundation.layout.Column(
+        modifier.fillMaxWidth().padding(vertical = 16.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.height(28.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.Bottom
+        ) {
+            repeat(3) { i ->
+                val p by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.keyframes {
+                            durationMillis = 1100
+                            0f at 0
+                            1f at 260 using androidx.compose.animation.core.FastOutSlowInEasing
+                            0f at 560 using androidx.compose.animation.core.FastOutSlowInEasing
+                            0f at 1100
+                        },
+                        initialStartOffset = androidx.compose.animation.core.StartOffset(i * 140)
+                    ),
+                    label = "cozyDot$i"
+                )
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            translationY = -p * 12.dp.toPx()
+                            val s = 0.85f + 0.15f * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .size(12.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (i == 1) scheme.tertiary else scheme.primary)
+                )
+            }
+        }
+        if (label != null) {
+            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.Text(label, color = scheme.onSurfaceVariant, fontSize = 14.sp)
+        }
+    }
+}
+
+/** Soft pulsing placeholder block for skeleton layouts while content loads. */
+@androidx.compose.runtime.Composable
+fun CozySkeleton(
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val alpha by androidx.compose.animation.core.rememberInfiniteTransition(label = "cozySkeleton").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "cozySkeletonAlpha"
+    )
+    Box(modifier.graphicsLayer { this.alpha = alpha }.clip(shape).background(scheme.onSurface.copy(alpha = 0.10f)))
 }

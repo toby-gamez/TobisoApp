@@ -2,6 +2,7 @@
 
 package com.tobiso.tobisoappnative.components
 
+import com.tobiso.tobisoappnative.components.graph.ErParser
 import com.tobiso.tobisoappnative.components.graph.FlowchartParser
 import com.tobiso.tobisoappnative.components.graph.GraphParser
 import com.tobiso.tobisoappnative.components.graph.VennParser
@@ -38,6 +39,8 @@ sealed class ContentElement {
     data class Flowchart(val source: String) : ContentElement()
     /** `[vennN] … [/vennN]` Venn diagram block; [source] is the raw body, parsed by `VennParser` when rendered. */
     data class Venn(val source: String) : ContentElement()
+    /** `[erN] … [/erN]` ER diagram block; [source] is the raw body, parsed by `ErParser` when rendered. */
+    data class Er(val source: String) : ContentElement()
     /** `_[label](documents/x.docx)` download link. */
     data class Document(val label: String, val url: String) : ContentElement()
     /** `| title :: description |` lines: a vertical stack ([isTree] = false) or, when indented, a tree. */
@@ -54,6 +57,7 @@ enum class CalloutKind(val label: String) {
 private const val GRAPH_MARKER = "GRAPH_META::"
 private const val FLOWCHART_MARKER = "FLOWCHART_META::"
 private const val VENN_MARKER = "VENN_META::"
+private const val ER_MARKER = "ER_META::"
 private val BOX_ROW_REGEX = Regex("""^\s*\|(.*)\|\s*$""")
 private val BOX_SEPARATOR_REGEX = Regex("""^[|\s:\-]+$""")
 private val VIDEO_LINE_REGEX = Regex("""^\*\[([^\]]*)]\(([^)]+)\)\s*$""")
@@ -65,7 +69,7 @@ private fun resolveFileUrl(url: String) = if (url.startsWith("http")) url else F
 /** Swaps every graph / flowchart / Venn block outside ``` fences for a `<KIND>_META::<urlencoded source>` paragraph. */
 private fun replaceGraphBlocks(text: String): String {
     var result = text
-    for ((regex, marker) in listOf(GraphParser.blockRegex to GRAPH_MARKER, FlowchartParser.blockRegex to FLOWCHART_MARKER, VennParser.blockRegex to VENN_MARKER)) {
+    for ((regex, marker) in listOf(GraphParser.blockRegex to GRAPH_MARKER, FlowchartParser.blockRegex to FLOWCHART_MARKER, VennParser.blockRegex to VENN_MARKER, ErParser.blockRegex to ER_MARKER)) {
         val fences = Regex("```").findAll(result).map { it.range.first }.toList()
         result = regex.replace(result) { m ->
             val insideFence = fences.count { it < m.range.first } % 2 == 1
@@ -173,7 +177,7 @@ fun parseContentToElements(
     }
 
     // Graph blocks first (like the web): park each behind a one-line marker so no other rule touches its source.
-    if (text.contains("[graf", ignoreCase = true) || text.contains("[vyvoj", ignoreCase = true) || text.contains("[venn", ignoreCase = true)) {
+    if (text.contains("[graf", ignoreCase = true) || text.contains("[vyvoj", ignoreCase = true) || text.contains("[venn", ignoreCase = true) || text.contains("[er", ignoreCase = true)) {
         val replaced = replaceGraphBlocks(text)
         if (replaced != text) return parseContentToElements(replaced, isOffline, posts, allowIntra)
     }
@@ -284,6 +288,11 @@ fun parseContentToElements(
         }
         if (line.startsWith(VENN_MARKER)) {
             elements.add(ContentElement.Venn(URLDecoder.decode(line.removePrefix(VENN_MARKER), "UTF-8")))
+            i++
+            continue
+        }
+        if (line.startsWith(ER_MARKER)) {
+            elements.add(ContentElement.Er(URLDecoder.decode(line.removePrefix(ER_MARKER), "UTF-8")))
             i++
             continue
         }

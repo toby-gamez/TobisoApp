@@ -16,6 +16,7 @@ import com.tobiso.tobisoappnative.db.dao.PostDao
 import com.tobiso.tobisoappnative.db.dao.QuestionDao
 import com.tobiso.tobisoappnative.db.dao.QuestionPostDao
 import com.tobiso.tobisoappnative.db.dao.FeedbackDao
+import com.tobiso.tobisoappnative.db.dao.JsonCacheDao
 import com.tobiso.tobisoappnative.db.dao.RelatedPostDao
 import dagger.Module
 import dagger.Provides
@@ -150,11 +151,35 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS `json_cache` (`ownerKey` TEXT NOT NULL, `cacheKey` TEXT NOT NULL, " +
+                    "`json` TEXT NOT NULL, `savedAt` INTEGER NOT NULL, PRIMARY KEY(`ownerKey`, `cacheKey`))"
+            )
+            Timber.d("Applying migration 10->11: added json_cache")
+        }
+    }
+
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE events ADD COLUMN isInBakalari INTEGER NOT NULL DEFAULT 0")
+            Timber.d("Applying migration 11->12: added events.isInBakalari")
+        }
+    }
+
+    /** Every migration, in order; shared by Hilt and [AppDatabase.getInstance] (used by workers). */
+    val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+        MIGRATION_11_12
+    )
+
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "tobiso_offline.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(*ALL_MIGRATIONS)
             .build()
 
     @Provides
@@ -192,4 +217,7 @@ object DatabaseModule {
 
     @Provides
     fun provideFeedbackDao(db: AppDatabase): FeedbackDao = db.feedbackDao()
+
+    @Provides
+    fun provideJsonCacheDao(db: AppDatabase): JsonCacheDao = db.jsonCacheDao()
 }

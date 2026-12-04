@@ -12,6 +12,7 @@ import com.tobiso.tobisoappnative.db.dao.ExerciseDao
 import com.tobiso.tobisoappnative.db.dao.ExerciseCategoryDao
 import com.tobiso.tobisoappnative.db.dao.ExercisePostDao
 import com.tobiso.tobisoappnative.db.dao.FeedbackDao
+import com.tobiso.tobisoappnative.db.dao.JsonCacheDao
 import com.tobiso.tobisoappnative.db.dao.PostDao
 import com.tobiso.tobisoappnative.db.dao.QuestionDao
 import com.tobiso.tobisoappnative.db.dao.QuestionPostDao
@@ -25,6 +26,7 @@ import com.tobiso.tobisoappnative.db.entity.ExerciseEntity
 import com.tobiso.tobisoappnative.db.entity.ExerciseCategoryEntity
 import com.tobiso.tobisoappnative.db.entity.ExercisePostEntity
 import com.tobiso.tobisoappnative.db.entity.FeedbackEntity
+import com.tobiso.tobisoappnative.db.entity.JsonCacheEntity
 import com.tobiso.tobisoappnative.db.entity.PostEntity
 import com.tobiso.tobisoappnative.db.entity.QuestionEntity
 import com.tobiso.tobisoappnative.db.entity.QuestionPostEntity
@@ -44,9 +46,10 @@ import com.tobiso.tobisoappnative.db.entity.RelatedPostEntity
         ExerciseCategoryEntity::class,
         AiChatSessionEntity::class,
         AiChatMessageEntity::class,
-        FeedbackEntity::class
+        FeedbackEntity::class,
+        JsonCacheEntity::class
     ],
-    version = 10,
+    version = 12,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -62,6 +65,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun exerciseCategoryDao(): ExerciseCategoryDao
     abstract fun aiChatDao(): AiChatDao
     abstract fun feedbackDao(): FeedbackDao
+    abstract fun jsonCacheDao(): JsonCacheDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -69,16 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "tobiso_offline.db")
-                    .addMigrations(
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_1_2,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_2_3,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_3_4,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_4_5,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_5_6,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_6_7,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_7_8,
-                        com.tobiso.tobisoappnative.di.DatabaseModule.MIGRATION_8_9
-                    )
+                    .addMigrations(*com.tobiso.tobisoappnative.di.DatabaseModule.ALL_MIGRATIONS)
                     .build().also { INSTANCE = it }
             }
         }

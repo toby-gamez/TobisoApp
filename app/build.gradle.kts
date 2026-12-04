@@ -25,7 +25,11 @@ if (project.hasProperty("composeReports")) {
 
 android {
     namespace = "com.tobiso.tobisoappnative"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.tobiso.tobisoapp"
@@ -182,6 +186,7 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.android.compiler)
     ksp(libs.androidx.room.compiler)
+    ksp(libs.kotlin.metadata.jvm) // přidat
 
     // Room
     implementation(libs.androidx.room.runtime)

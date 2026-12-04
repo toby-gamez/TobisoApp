@@ -418,6 +418,10 @@ interface ApiService {
     @retrofit2.http.PUT("classes/mine/groups")
     suspend fun updateMyGroups(@Body request: UpdateMyGroupsRequest): MyClass
 
+    /** Saves the student's Bakaláři timetable groups on their membership; 404 without a class. */
+    @retrofit2.http.PUT("classes/mine/timetable-groups")
+    suspend fun updateTimetableGroups(@Body request: UpdateTimetableGroupsRequest): MyClass
+
     @retrofit2.http.DELETE("classes/mine")
     suspend fun leaveClass(): retrofit2.Response<Unit>
 
@@ -434,6 +438,10 @@ interface ApiService {
 
     @retrofit2.http.PUT("duty/me")
     suspend fun setMyDutyPerson(@Body request: SetMyDutyPersonRequest): MyDutyPerson
+
+    /** Class timetable from Bakaláři; [week] is "actual" or "next". 404 for a class without a Bakaláři link. */
+    @GET("timetable")
+    suspend fun getTimetable(@Query("classId") classId: Int, @Query("week") week: String): TimetableWeekData
 
     // Personal .ics calendar feed (students only)
     @GET("calendar/sync")

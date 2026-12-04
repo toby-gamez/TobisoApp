@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -167,6 +168,16 @@ fun CategoryListScreen(
                     }
                     val displayItems: List<Any> = if (introItem != null) allItems.filter { it !== introItem } else allItems
                     val hasBoth = filteredCategories.isNotEmpty() && displayItems.isNotEmpty()
+                    // Root categories offer the web's "Sešit" view: the whole subtree, newest first.
+                    val isRoot = parentCategory != null && parentCategory.parentId == null
+                    var notebook by rememberSaveable(parentCategory?.id) { mutableStateOf(false) }
+                    val notebookItems = remember(parentCategory?.id, categories, summaries) {
+                        if (parentCategory == null) emptyList()
+                        else com.tobiso.tobisoappnative.utils.notebookPosts(
+                            parentCategory.id, categories, summaries, { it.categoryId },
+                            { listOfNotNull(it.lastEdit, it.lastFix).maxOrNull() }
+                        )
+                    }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -194,6 +205,25 @@ fun CategoryListScreen(
                                 )
                             }
                         }
+                        if (isRoot) item {
+                            com.tobiso.tobisoappnative.components.CategoryViewSwitch(
+                                notebook = notebook,
+                                onChange = { notebook = it },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                        if (isRoot && notebook) {
+                            item {
+                                com.tobiso.tobisoappnative.components.NotebookList(
+                                    posts = notebookItems,
+                                    categories = categories,
+                                    grades = grades,
+                                    selectedGradeId = selectedGradeId,
+                                    onOpen = { navController.navigate(PostDetailRoute(postId = it)) },
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        } else {
                         if (introId != null) {
                             item {
                                 GroupedList(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -389,6 +419,7 @@ fun CategoryListScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

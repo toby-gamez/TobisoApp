@@ -125,7 +125,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideClassesRepository(api: ApiService): ClassesRepository = ClassesRepositoryImpl(api)
+    fun provideClassesRepository(api: ApiService, offlineDataManager: OfflineDataManager): ClassesRepository =
+        ClassesRepositoryImpl(api, offlineDataManager)
 
     @Provides
     @Singleton

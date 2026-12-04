@@ -347,6 +347,8 @@ fun EventDetailContent(event: Event, navController: NavHostController? = null) {
             }
         }
 
+        com.tobiso.tobisoappnative.components.EventReminderSection(event = event)
+
         // Popis události
         if (!event.description.isNullOrBlank()) {
             Card(

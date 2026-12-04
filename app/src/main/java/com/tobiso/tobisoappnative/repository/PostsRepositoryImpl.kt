@@ -112,10 +112,15 @@ class PostsRepositoryImpl(
     }
 
     override suspend fun getPostSummaries(): Result<List<PostSummaryResponse>> {
+        val serializer = kotlinx.serialization.builtins.ListSerializer(PostSummaryResponse.serializer())
         return try {
-            Result.success(api.getPostSummaries().toList())
+            val summaries = api.getPostSummaries().toList()
+            // Kept offline: the category lists (incl. the "Sešit" view) are built from them.
+            offlineDataManager.putJson(null, "posts/summaries", summaries, serializer)
+            Result.success(summaries)
         } catch (e: Exception) {
-            Result.failure(e)
+            offlineDataManager.getJson(null, "posts/summaries", serializer)?.let { Result.success(it.value) }
+                ?: Result.failure(e)
         }
     }
 

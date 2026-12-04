@@ -13,6 +13,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.tobiso.tobisoappnative.notifications.NotificationKind
+import com.tobiso.tobisoappnative.notifications.NotificationPrefs
 
 class PetReminderWorker(
     private val context: Context,
@@ -20,6 +22,7 @@ class PetReminderWorker(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
+        if (!NotificationPrefs.isEnabled(context, NotificationKind.PET)) return Result.success()
         val channelId = "tobiso_pet_channel"
         createNotificationChannel(channelId)
 
@@ -85,12 +88,17 @@ class PetReminderWorker(
         if (hasPermission) {
             try {
                 with(NotificationManagerCompat.from(context)) {
-                    notify(3001, builder.build())
+                    notify(PET_NOTIFICATION_ID, builder.build())
                 }
             } catch (_: SecurityException) {}
         }
 
         return Result.success()
+    }
+
+    private companion object {
+        /** 3000/3001 belong to the calendar digests. */
+        const val PET_NOTIFICATION_ID = 3002
     }
 
     private fun createNotificationChannel(channelId: String) {

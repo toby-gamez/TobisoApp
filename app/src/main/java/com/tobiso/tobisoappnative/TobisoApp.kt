@@ -36,6 +36,7 @@ import com.tobiso.tobisoappnative.viewmodel.MainIntent
 import com.tobiso.tobisoappnative.viewmodel.MainEffect
 import com.tobiso.tobisoappnative.viewmodel.tts.TtsViewModel
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.first
 import com.tobiso.tobisoappnative.components.TtsPlayer
 import com.tobiso.tobisoappnative.utils.checkPointsAchievements
 import com.tobiso.tobisoappnative.navigation.AppNavHost
@@ -44,7 +45,7 @@ import com.tobiso.tobisoappnative.components.PointsOverlayHost
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TobisoApp(navigateTo: String? = null) {
+fun TobisoApp(navigateTo: String? = null, eventId: Int? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val mainViewModel: MainViewModel = hiltViewModel()
     val isConnected by mainViewModel.connectivityFlow.collectAsStateWithLifecycle(initialValue = false)
@@ -78,6 +79,14 @@ fun TobisoApp(navigateTo: String? = null) {
             Box(modifier = Modifier.fillMaxSize()) {
                 val searchRequestFocus = remember { mutableStateOf(false) }
                 val navController = rememberNavController()
+                // Opened from an event reminder: put the event detail on top of the calendar once the graph exists.
+                var eventOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(eventId) {
+                    if (eventId == null || eventOpened) return@LaunchedEffect
+                    navController.currentBackStackEntryFlow.first()
+                    eventOpened = true
+                    navController.navigate(com.tobiso.tobisoappnative.navigation.EventDetailRoute(eventId))
+                }
                     val navBackStackEntry by navController.currentBackStackEntryAsState()
                     val destination = navBackStackEntry?.destination
                     val showBottomBar = destination == null ||
@@ -117,7 +126,7 @@ fun TobisoApp(navigateTo: String? = null) {
                     ) { paddingValues ->
                         AppNavHost(
                             navController = navController,
-                            startDestination = if (navigateTo == "calendar") CalendarRoute else HomeRoute,
+                            startDestination = if (navigateTo == "calendar" || navigateTo == "event") CalendarRoute else HomeRoute,
                             ttsViewModel = ttsViewModel,
                             modifier = Modifier
                                 .padding(paddingValues)
