@@ -310,9 +310,9 @@ fun EventDetailContent(event: Event, navController: NavHostController? = null) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         EventHeaderCard(event, accent)
+        if (event.themes.isNotEmpty()) EventThemesCard(event, navController)
         EventReminderSection(event = event)
         EventDetailsCard(event)
-        if (event.themes.isNotEmpty()) EventThemesCard(event, navController)
     }
 }
 
@@ -325,17 +325,16 @@ private fun EventHeaderCard(event: Event, accent: Color) {
         colors = CardDefaults.cardColors(containerColor = lerp(surface, accent, 0.14f))
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val tags = buildList {
-                event.eventType?.let { add(it.label) }
-                if (event.isInBakalari) add("V Bakalářích")
-                if (event.isLocalSafe()) add("Jen v telefonu")
-            }
-            if (tags.isNotEmpty()) {
+            val scope = event.scopeText()
+            if (event.eventType != null || event.isInBakalari || event.isLocalSafe() || scope != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    tags.forEachIndexed { i, tag -> EventTag(tag, accent, showDot = i == 0 && event.eventType != null) }
+                    event.eventType?.let { EventTag(it.label, dotColor = accent) }
+                    if (event.isInBakalari) EventTag("V Bakalářích")
+                    scope?.let { EventTag(it, icon = Icons.Rounded.Groups) }
+                    if (event.isLocalSafe()) EventTag("Jen v telefonu", icon = Icons.Rounded.Smartphone)
                 }
             }
 
@@ -359,12 +358,16 @@ private fun EventHeaderCard(event: Event, accent: Color) {
                     )
                 }
             }
+
+            event.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it.trim(), style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
 
 @Composable
-private fun EventTag(text: String, accent: Color, showDot: Boolean) {
+private fun EventTag(text: String, dotColor: Color? = null, icon: ImageVector? = null) {
     Surface(
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
@@ -373,9 +376,13 @@ private fun EventTag(text: String, accent: Color, showDot: Boolean) {
             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showDot) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+            if (dotColor != null) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                 Spacer(Modifier.width(6.dp))
+            }
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
             }
             Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
         }
@@ -409,7 +416,6 @@ private class DetailRow(val icon: ImageVector, val label: String, val value: Str
 @Composable
 private fun EventDetailsCard(event: Event) {
     val rows = buildList {
-        event.description?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.Description, "Popis", it.trim())) }
         event.location?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.LocationOn, "Místo", it.trim())) }
         if (event.isRecurringSafe() && !event.recurrencePattern.isNullOrBlank()) {
             add(
@@ -419,7 +425,6 @@ private fun EventDetailsCard(event: Event) {
                 )
             )
         }
-        event.scopeText()?.let { add(DetailRow(Icons.Rounded.Groups, "Kdo ji vidí", it)) }
         event.createdByName?.takeIf { it.isNotBlank() }?.let { add(DetailRow(Icons.Rounded.Person, "Přidal(a)", it)) }
         add(
             if (event.isLocalSafe()) DetailRow(Icons.Rounded.Smartphone, "Zdroj", "Místní událost", "uložená jen v tomto telefonu")
