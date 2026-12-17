@@ -106,4 +106,48 @@ class TimetableExtrasTest {
         assertEquals(TimetableEvents.Span(double, 0, 2, 0), spans[0])
         assertEquals(TimetableEvents.Span(overlap, 1, 3, 1), spans[1])
     }
+
+    private val families = listOf(
+        TimetableGroups.Family("Skupina", listOf(TimetableGroups.Option("1", "1"), TimetableGroups.Option("2", "2"))),
+        TimetableGroups.Family("Skupina PRA", listOf(TimetableGroups.Option("D1", "1. skupina PRA"), TimetableGroups.Option("D2", "2. skupina PRA")))
+    )
+    private val g1Test = Event(10, "Písemka sk. 1", startDate = at(8, 10), endDate = at(8, 40), scope = "Group", groupId = 7, groupName = "Skupina 1")
+    private val g2Test = Event(11, "Písemka sk. 2", startDate = at(8, 10), endDate = at(8, 40), scope = "Group", groupId = 8, groupName = "Skupina 2")
+    private val classTest = Event(12, "Písemka třídy", startDate = at(8, 10), endDate = at(8, 40), scope = "Class")
+    private val unknownGroup = Event(13, "Kroužek", startDate = at(8, 10), scope = "Group", groupName = "Robotika")
+
+    @Test
+    fun `group events map onto timetable groups`() {
+        assertEquals("1", TimetableEvents.groupCode(g1Test, families))
+        assertEquals("2", TimetableEvents.groupCode(g2Test, families))
+        assertNull(TimetableEvents.groupCode(classTest, families))
+        assertNull(TimetableEvents.groupCode(unknownGroup, families))
+    }
+
+    @Test
+    fun `another group's events are hidden once the student picked a group`() {
+        val all = listOf(g1Test, g2Test, classTest, unknownGroup)
+        assertEquals(listOf(g2Test, classTest, unknownGroup), TimetableEvents.forMyGroups(all, setOf("2"), families))
+        assertEquals(listOf(g1Test, classTest, unknownGroup), TimetableEvents.forMyGroups(all, setOf("1", "D2"), families))
+        // No group picked in that family: everything stays.
+        assertEquals(all, TimetableEvents.forMyGroups(all, emptySet(), families))
+        assertEquals(all, TimetableEvents.forMyGroups(all, setOf("D1"), families))
+    }
+
+    @Test
+    fun `a group event sits on its group's lesson, not on the other group's`() {
+        val l1 = lesson("08:00", "AJ", group = "1")
+        val l2 = lesson("08:00", "NJ", group = "2")
+        val whole = lesson("08:00", "M")
+        val practice = lesson("08:00", "PRA", group = "D1")
+        assertTrue(TimetableEvents.belongsTo(g1Test, l1, families))
+        assertTrue(!TimetableEvents.belongsTo(g1Test, l2, families))
+        assertTrue(TimetableEvents.belongsTo(g1Test, whole, families))
+        assertTrue(TimetableEvents.belongsTo(g1Test, practice, families))
+        assertTrue(TimetableEvents.belongsTo(classTest, l2, families))
+
+        val cards = TimetableEvents.assign(listOf(g1Test, g2Test, classTest), listOf(l1, l2), families)
+        assertEquals(listOf(listOf(g1Test), listOf(g2Test, classTest)), cards)
+        assertEquals(listOf(listOf(g1Test, classTest)), TimetableEvents.assign(listOf(g1Test, classTest), listOf(whole), families))
+    }
 }
