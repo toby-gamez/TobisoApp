@@ -86,7 +86,9 @@ fun AppNavHost(
         },
         exitTransition = { fadeOut(tween(200, easing = FastOutSlowInEasing)) },
         popEnterTransition = { fadeIn(tween(380, delayMillis = 60, easing = FastOutSlowInEasing)) + scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.96f) },
-        popExitTransition = { fadeOut(tween(200, easing = FastOutSlowInEasing)) }
+        popExitTransition = { fadeOut(tween(200, easing = FastOutSlowInEasing)) },
+        predictivePopEnterTransition = { edge -> predictivePopEnter(edge) },
+        predictivePopExitTransition = { edge -> predictivePopExit(edge) }
     ) {
         composable<HomeRoute> {
             HomeScreen(navController = navController)
