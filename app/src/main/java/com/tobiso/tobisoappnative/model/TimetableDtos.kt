@@ -159,9 +159,15 @@ object TimetableGroups {
 
     /** A lesson of another group of a family where the student picked theirs is hidden. */
     fun visible(lesson: TimetableLesson, mine: Set<String>, families: List<Family>): Boolean =
-        lesson.groupCodes.all { c ->
-            c in mine || families.firstOrNull { f -> f.groups.any { it.code == c } }?.groups?.none { it.code in mine } ?: true
-        }
+        lesson.groupCodes.all { c -> visibleCode(c, mine, families) }
+
+    /** The family [code] belongs to, if the timetable splits the class that way. */
+    fun familyOf(code: String, families: List<Family>): Family? =
+        families.firstOrNull { f -> f.groups.any { it.code == code } }
+
+    /** Group [code] is shown unless the student picked another group of its family. */
+    fun visibleCode(code: String, mine: Set<String>, families: List<Family>): Boolean =
+        code in mine || familyOf(code, families)?.groups?.none { it.code in mine } ?: true
 
     /** Group label on a card only where it still tells something. */
     fun label(lesson: TimetableLesson, mine: Set<String>): String? {
@@ -257,6 +263,42 @@ object TimetableEvents {
             spans += Span(e, first, last - first + 1, lane)
         }
         return spans
+    }
+
+    /**
+     * The timetable group a group event is for ("Skupina 1" -> "1"); null for events of the whole class (or
+     * anyone) and for groups the timetable doesn't know.
+     */
+    fun groupCode(e: Event, families: List<TimetableGroups.Family>): String? {
+        val name = e.groupName?.takeIf { it.isNotBlank() } ?: return null
+        return families.flatMap { it.groups }.firstOrNull { TimetableGroups.sameGroup(name, it) }?.code
+    }
+
+    /** Drops events of another group of a family where the student picked theirs (group 2 doesn't see group 1's test). */
+    fun forMyGroups(events: List<Event>, mine: Set<String>, families: List<TimetableGroups.Family>): List<Event> =
+        events.filter { e -> groupCode(e, families)?.let { TimetableGroups.visibleCode(it, mine, families) } ?: true }
+
+    /** A group event belongs in lessons of its group or of the whole class, not in a lesson of another group of its family. */
+    fun belongsTo(e: Event, lesson: TimetableLesson, families: List<TimetableGroups.Family>): Boolean {
+        val c = groupCode(e, families) ?: return true
+        if (c in lesson.groupCodes) return true
+        val family = TimetableGroups.familyOf(c, families) ?: return true
+        return lesson.groupCodes.none { code -> family.groups.any { it.code == code } }
+    }
+
+    /**
+     * Splits a period's events among its lesson cards: a group event goes onto its group's lesson (so with no
+     * group picked, group 1's test sits on group 1's card, not group 2's); the rest onto the last card.
+     */
+    fun assign(events: List<Event>, lessons: List<TimetableLesson>, families: List<TimetableGroups.Family>): List<List<Event>> {
+        val out = lessons.map { mutableListOf<Event>() }
+        if (lessons.isEmpty()) return out
+        events.forEach { e ->
+            val c = groupCode(e, families)
+            val i = if (c == null) -1 else lessons.indexOfFirst { c in it.groupCodes }
+            out[if (i >= 0) i else lessons.lastIndex] += e
+        }
+        return out
     }
 
     /** The day's events for its header: everything but timed events that fall into one of the [lessons]. */

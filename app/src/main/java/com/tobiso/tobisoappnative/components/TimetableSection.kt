@@ -288,7 +288,10 @@ fun TimetableSection(
                     Text("Stálý rozvrh třídy podle Bakalářů, bez suplování a změn.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 // The permanent timetable's dates are nominal: weekday only, no events.
-                val events: (LocalDate) -> List<Event> = if (data.isPermanent) { _ -> emptyList() } else eventsFor
+                // Events of another group (e.g. group 1's test once the student picked group 2) are left out.
+                val events: (LocalDate) -> List<Event> = if (data.isPermanent) { _ -> emptyList() } else { d ->
+                    TimetableEvents.forMyGroups(eventsFor(d), state.myGroups, state.families)
+                }
                 val days = TimetableGroups.shownDays(data)
                 val visible = data.lessons.filter { TimetableGroups.visible(it, state.myGroups, state.families) }
                 val slots = TimetableGroups.slots(data, visible)
@@ -308,7 +311,7 @@ fun TimetableSection(
                     Legend()
                 }
 
-                state.selected?.let { sel -> LessonDetail(sel, data.isPermanent, events, onIntent, onOpenEvent) }
+                state.selected?.let { sel -> LessonDetail(sel, data.isPermanent, events, state.families, onIntent, onOpenEvent) }
 
                 if (!data.isPermanent) {
                     ChangesCard(TimetableGroups.changes(data, state.myGroups, state.families), onIntent)
@@ -517,12 +520,13 @@ private fun DayRow(
                 ) {
                     // What was cancelled here is shown on the lesson that took its place.
                     val shown = active.ifEmpty { gone }
+                    val cardEvents = TimetableEvents.assign(slotEvents, shown, state.families)
                     shown.forEachIndexed { i, l ->
                         val last = i == shown.size - 1
                         LessonCard(
                             l, state, onIntent, colors,
                             instead = if (last && active.isNotEmpty()) gone else emptyList(),
-                            events = if (last) slotEvents else emptyList(),
+                            events = cardEvents[i],
                             spanLanes = if (last) lanes else 0,
                             modifier = Modifier.weight(1f)
                         )
@@ -665,6 +669,7 @@ private fun LessonDetail(
     sel: TimetableLesson,
     permanent: Boolean,
     eventsFor: (LocalDate) -> List<Event>,
+    families: List<TimetableGroups.Family>,
     onIntent: (TimetableIntent) -> Unit,
     onOpenEvent: (Event) -> Unit
 ) {
@@ -717,9 +722,9 @@ private fun LessonDetail(
             }
             val end = sel.endTime
             if (!permanent && start != null && end != null) {
-                TimetableEvents.during(eventsFor(start.toLocalDate()), start, end).forEach { e ->
-                    LessonEventCard(e) { onOpenEvent(e) }
-                }
+                TimetableEvents.during(eventsFor(start.toLocalDate()), start, end)
+                    .filter { TimetableEvents.belongsTo(it, sel, families) }
+                    .forEach { e -> LessonEventCard(e) { onOpenEvent(e) } }
             }
         }
     }
