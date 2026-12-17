@@ -51,7 +51,7 @@ class NotificationWorker(
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(if (isCritical) "JEŠTĚ SES NEUČIL" else "Kámo, je 5 a ty ses neučil")
-            .setContentText(if (isCritical) "NECHOVEJ SE JAKO FREGMATIK A BEŽ SE VZDĚLÁVAT!" else "Chápu, že není večer, ale ted jsi nejčilejší, tak se do toho pust.")
+            .setContentText(if (isCritical) "NECHOVEJ SE JAKO FLEGMATIK A BEŽ SE VZDĚLÁVAT!" else "Chápu, že není večer, ale teď jsi nejčilejší, tak se do toho pusť.")
             .setPriority(if (isCritical) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
