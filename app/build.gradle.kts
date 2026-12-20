@@ -35,8 +35,8 @@ android {
         applicationId = "com.tobiso.tobisoapp"
         minSdk = 24
         targetSdk = 37
-        versionCode = 40
-        versionName = "4.2.1"
+        versionCode = 41
+        versionName = "4.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
