@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.tobiso.tobisoappnative.model.Event
 import com.tobiso.tobisoappnative.model.TimetableChange
 import com.tobiso.tobisoappnative.model.TimetableDay
+import com.tobiso.tobisoappnative.model.TimetableDayEvent
 import com.tobiso.tobisoappnative.model.TimetableEvents
 import com.tobiso.tobisoappnative.model.TimetableGroups
 import com.tobiso.tobisoappnative.model.TimetableLesson
@@ -129,6 +131,7 @@ private data class TtColors(
     val added: Color, val addedFlag: Color, val addedFlagOn: Color,
     val goneBorder: Color, val goneText: Color, val goneFlag: Color, val goneFlagOn: Color,
     val dayOff: Color, val dayOffText: Color,
+    val school: Color, val schoolText: Color,
     val divider: Color
 )
 
@@ -142,6 +145,7 @@ private fun ttColors(): TtColors {
         added = Color(0xFF262D1E), addedFlag = Color(0xFF819260), addedFlagOn = Color(0xFF1D2218),
         goneBorder = Color(0xFF513C2F), goneText = Color(0xFF997056), goneFlag = Color(0xFF30261C), goneFlagOn = Color(0xFFB7876C),
         dayOff = Color(0xFF262D1E), dayOffText = Color(0xFF9CAE77),
+        school = Color(0xFF30261C), schoolText = Color(0xFFB7876C),
         divider = scheme.onSurface.copy(alpha = 0.14f)
     ) else TtColors(
         lesson = Color(0xFFEDE3D0),
@@ -149,6 +153,7 @@ private fun ttColors(): TtColors {
         added = Color(0xFFE1EECC), addedFlag = Color(0xFF4E6535), addedFlagOn = Color(0xFFF0F5E6),
         goneBorder = Color(0xFFE8935C), goneText = Color(0xFF954F23), goneFlag = Color(0xFFFDE3CA), goneFlagOn = Color(0xFF7A3D1B),
         dayOff = Color(0xFFE1EECC), dayOffText = Color(0xFF4A5534),
+        school = Color(0xFFFDE3CA), schoolText = Color(0xFF7A3D1B),
         divider = scheme.onSurface.copy(alpha = 0.16f)
     )
 }
@@ -293,7 +298,8 @@ fun TimetableSection(
                     TimetableEvents.forMyGroups(eventsFor(d), state.myGroups, state.families)
                 }
                 val days = TimetableGroups.shownDays(data)
-                val visible = data.lessons.filter { TimetableGroups.visible(it, state.myGroups, state.families) }
+                val visible = days.flatMap { d -> d.lessons.filterNot { TimetableEvents.hidden(d, it) } }
+                    .filter { TimetableGroups.visible(it, state.myGroups, state.families) }
                 val slots = TimetableGroups.slots(data, visible)
                 if (days.isEmpty() || slots.isEmpty()) {
                     TimetableNotice(Icons.Rounded.EventBusy, "Na tento týden není rozvrh.")
@@ -314,7 +320,10 @@ fun TimetableSection(
                 state.selected?.let { sel -> LessonDetail(sel, data.isPermanent, events, state.families, onIntent, onOpenEvent) }
 
                 if (!data.isPermanent) {
-                    ChangesCard(TimetableGroups.changes(data, state.myGroups, state.families), onIntent)
+                    ChangesCard(
+                        TimetableGroups.changes(data, state.myGroups, state.families).filter { it in visible },
+                        days.flatMap { it.events }, onIntent
+                    )
                 }
             }
         }
@@ -397,22 +406,28 @@ private fun TimetableGrid(
                 Spacer(Modifier.width(Gap))
                 Box(Modifier.weight(1f).horizontalScroll(scroll)) {
                     if (day.dayOff) {
-                        Row(
-                            Modifier.width(rowWidth).heightIn(min = RowMinHeight).fillMaxHeight()
-                                .background(colors.dayOff, RoundedCornerShape(20.dp)).padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Rounded.WbSunny, null, Modifier.size(22.dp), tint = colors.dayOffText)
-                            Spacer(Modifier.width(8.dp))
-                            Text(day.dayOffName ?: "Volno", fontFamily = Baloo2, fontWeight = FontWeight.Bold, color = colors.dayOffText)
-                        }
+                        DayOffBlock(day.dayOffName ?: "Volno", Icons.Rounded.WbSunny, colors.dayOff, colors.dayOffText, Modifier.width(rowWidth))
                     } else {
                         DayRow(day, date, slots, dayEvents, state, onIntent, colors)
                     }
                 }
             }
         }
+    }
+}
+
+/** A stretch without lessons: a holiday, or a school event in their place. */
+@Composable
+private fun DayOffBlock(text: String, icon: ImageVector, background: Color, content: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier.heightIn(min = RowMinHeight).fillMaxHeight()
+            .background(background, RoundedCornerShape(20.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = content)
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontFamily = Baloo2, fontWeight = FontWeight.Bold, color = content)
     }
 }
 
@@ -463,6 +478,7 @@ private fun DayHead(
                 )
             }
         }
+        day.events.filter { s -> slots.none { s.overlaps(it) } }.forEach { SchoolEventChip(it) }
         // All-day (and other off-period) events: tap one to open its detail; "+N" shows the rest.
         var showAll by remember(date) { mutableStateOf(false) }
         (if (showAll) headerEvents else headerEvents.take(2)).forEach { e ->
@@ -502,13 +518,28 @@ private fun DayRow(
     onIntent: (TimetableIntent) -> Unit,
     colors: TtColors
 ) {
-    val spans = if (date == null) emptyList() else TimetableEvents.spans(dayEvents, date, slots)
+    val shownLessons = day.lessons.filter {
+        TimetableGroups.visible(it, state.myGroups, state.families) && !TimetableEvents.hidden(day, it)
+    }
+    val allSpans = if (date == null) emptyList() else TimetableEvents.spans(dayEvents, date, slots, school = day.events)
+    val blocks = if (date == null) emptyList() else TimetableEvents.blocks(allSpans, shownLessons, dayEvents, date, slots)
+    val spans = allSpans - blocks.toSet()
     Box(Modifier.fillMaxHeight()) {
         Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(Gap)) {
             slots.forEachIndexed { si, slot ->
+                val block = blocks.firstOrNull { si >= it.first && si < it.first + it.count }
+                if (block != null) {
+                    if (si == block.first) {
+                        DayOffBlock(
+                            block.school?.name.orEmpty(), Icons.Rounded.School, colors.school, colors.schoolText,
+                            Modifier.width(CellWidth * block.count + Gap * (block.count - 1))
+                        )
+                    }
+                    return@forEachIndexed
+                }
                 val covering = spans.filter { it.first <= si && si < it.first + it.count }
                 val lanes = if (covering.isEmpty()) 0 else covering.maxOf { it.lane } + 1
-                val inSlot = day.lessons.filter { it.startTime?.toLocalTime() == slot.begin && TimetableGroups.visible(it, state.myGroups, state.families) }
+                val inSlot = shownLessons.filter { it.startTime?.toLocalTime() == slot.begin }
                 val active = inSlot.filter { !it.changeKind.isGone }
                 val gone = inSlot.filter { it.changeKind.isGone }
                 val slotEvents = if (date == null) emptyList() else
@@ -544,12 +575,11 @@ private fun DayRow(
             }
         }
         spans.forEach { sp ->
-            EventChip(
-                sp.event,
-                Modifier.align(Alignment.BottomStart)
+            val place = Modifier.align(Alignment.BottomStart)
                     .offset(x = (CellWidth + Gap) * sp.first + CardPadding, y = -(CardPadding + (ChipHeight + ChipGap) * sp.lane))
                     .width(CellWidth * sp.count + Gap * (sp.count - 1) - CardPadding * 2)
-            )
+            sp.school?.let { SchoolEventChip(it, place) }
+            sp.event?.let { EventChip(it, place) }
         }
     }
 }
@@ -632,6 +662,18 @@ private fun eventColors(e: Event): Pair<Color, Color> {
     return lerp(scheme.background, color, 0.2f) to if (dark) lerp(color, Color.White, 0.35f) else lerp(Color.Black, color, 0.7f)
 }
 
+/** A school event from Bakaláři; the full name and time are also listed under the grid. */
+@Composable
+private fun SchoolEventChip(e: TimetableDayEvent, modifier: Modifier = Modifier) {
+    val colors = ttColors()
+    Box(
+        modifier.fillMaxWidth().height(ChipHeight).background(colors.school, RoundedCornerShape(50)).padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(e.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.schoolText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** A calendar event (test, …) as a small coloured chip. */
 @Composable
 private fun EventChip(e: Event, modifier: Modifier = Modifier) {
@@ -660,6 +702,7 @@ private fun Legend() {
         item("Suplování", Modifier.background(colors.subst, RoundedCornerShape(5.dp)))
         item("Přesun / výměna", Modifier.background(colors.added, RoundedCornerShape(5.dp)))
         item("Odpadá", Modifier.dashedBorder(colors.goneBorder, 5.dp))
+        item("Školní akce", Modifier.background(colors.school, RoundedCornerShape(5.dp)))
     }
 }
 
@@ -814,12 +857,35 @@ private fun LessonEventCard(e: Event, onClick: () -> Unit) {
 
 /** "Změny v rozvrhu": the week's changes in one list; tapping one opens its detail. */
 @Composable
-private fun ChangesCard(changes: List<TimetableLesson>, onIntent: (TimetableIntent) -> Unit) {
+private fun ChangesCard(changes: List<TimetableLesson>, schoolEvents: List<TimetableDayEvent>, onIntent: (TimetableIntent) -> Unit) {
     val colors = ttColors()
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().cozyEntrance(key = "ttChanges", index = 2), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Změny v rozvrhu", fontFamily = Baloo2, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        if (changes.isEmpty()) NoteText("Tento týden žádné změny.")
+        if (changes.isEmpty() && schoolEvents.isEmpty()) NoteText("Tento týden žádné změny.")
+        schoolEvents.forEach { e ->
+            Surface(shape = RoundedCornerShape(CardRadius), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconCircle(Icons.Rounded.School, size = 36.dp, background = colors.school, tint = colors.schoolText)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(
+                                e.startTime?.let { weekdayName(it.toLocalDate(), TextStyle.SHORT) + " " + it.format(dayMonth) },
+                                listOfNotNull(e.startTime?.format(hm), e.endTime?.format(hm)).joinToString("–")
+                            ).joinToString(" · "),
+                            fontSize = 12.sp, color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Školní akce") }
+                                append(" — ${e.name}")
+                            },
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
         changes.forEach { l ->
             val change = l.changeKind
             val (iconBg, iconFg) = when (change) {

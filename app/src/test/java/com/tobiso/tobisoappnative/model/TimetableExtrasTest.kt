@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
@@ -149,5 +151,39 @@ class TimetableExtrasTest {
         val cards = TimetableEvents.assign(listOf(g1Test, g2Test, classTest), listOf(l1, l2), families)
         assertEquals(listOf(listOf(g1Test), listOf(g2Test, classTest)), cards)
         assertEquals(listOf(listOf(g1Test, classTest)), TimetableEvents.assign(listOf(g1Test, classTest), listOf(whole), families))
+    }
+
+    @Test
+    fun `school events get their periods and the first lane, even over a single one`() {
+        val hours = listOf(TimetableHour("1", "08:00:00", "08:45:00"), TimetableHour("2", "08:50:00", "09:35:00"))
+        val one = TimetableDayEvent("kultura", "kult", "2026-12-22T08:50:00", "2026-12-22T09:35:00")
+        val data = TimetableWeekData(hours = hours, days = listOf(TimetableDay("2026-12-22T00:00:00", events = listOf(one))))
+
+        val periods = TimetableGroups.slots(data, emptyList())
+
+        assertEquals(listOf("2"), periods.map { it.caption })
+        assertEquals(
+            listOf(TimetableEvents.Span(null, 0, 1, 0, one)),
+            TimetableEvents.spans(emptyList(), LocalDate.of(2026, 12, 22), periods, school = listOf(one))
+        )
+    }
+
+    @Test
+    fun `cancelled lessons under a school event give way to a holiday-like block`() {
+        val event = TimetableDayEvent("kultura", "kult", "2026-12-22T08:00:00", "2026-12-22T09:35:00")
+        val day = TimetableDay("2026-12-22T00:00:00", events = listOf(event))
+        val gone = TimetableLesson("2026-12-22T08:00:00", "2026-12-22T08:45:00", change = "Removed")
+        val held = TimetableLesson("2026-12-22T08:50:00", "2026-12-22T09:35:00")
+        val periods = listOf(
+            TimetableGroups.Slot("1", LocalTime.of(8, 0), LocalTime.of(8, 45)),
+            TimetableGroups.Slot("2", LocalTime.of(8, 50), LocalTime.of(9, 35))
+        )
+        val date = LocalDate.of(2026, 12, 22)
+        val spans = TimetableEvents.spans(emptyList(), date, periods, school = day.events)
+
+        assertTrue(TimetableEvents.hidden(day, gone))
+        assertTrue(!TimetableEvents.hidden(day, held))
+        assertEquals(spans, TimetableEvents.blocks(spans, emptyList(), emptyList(), date, periods))
+        assertTrue(TimetableEvents.blocks(spans, listOf(held), emptyList(), date, periods).isEmpty())
     }
 }

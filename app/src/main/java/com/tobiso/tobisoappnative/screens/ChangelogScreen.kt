@@ -70,6 +70,14 @@ fun BulletPoint(text: String) {
 @Composable
 fun ChangelogScreen(navController: NavController) {
     val versions = listOf(
+        VersionInfo("4.2.2", listOf(
+            "přidány akce do rozvrhu"
+        )),
+        VersionInfo("4.2.1", listOf(
+            "opraveny překlepy v oznámení",
+            "události v rozvrhu se ukazují ve své vlastní skupině a předmětu",
+            "opraveny přechody mezi obrazovkami"
+        )),
         VersionInfo("4.2", listOf(
             "rozvrh tříd z Bakalářů přímo v kalendáři, dostupný i offline",
             "nový pohled Sešit: všechny články kategorie seřazené podle poslední úpravy",

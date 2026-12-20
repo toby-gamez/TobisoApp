@@ -34,9 +34,24 @@ data class TimetableDay(
     val date: String = "",
     val dayOff: Boolean = false,
     val dayOffName: String? = null,
-    val lessons: List<TimetableLesson> = emptyList()
+    val lessons: List<TimetableLesson> = emptyList(),
+    /** School events from Bakaláři ("sportovní akce"); empty from an older server. */
+    val events: List<TimetableDayEvent> = emptyList()
 ) {
     val localDate: LocalDate? get() = runCatching { LocalDate.parse(date.take(10)) }.getOrNull()
+}
+
+/** A school event the class attends instead of (or besides) lessons. */
+@Serializable
+data class TimetableDayEvent(val name: String = "", val shortName: String = "", val start: String = "", val end: String = "") {
+    val startTime: LocalDateTime? get() = parseDateTime(start)
+    val endTime: LocalDateTime? get() = parseDateTime(end)
+
+    fun overlaps(slot: TimetableGroups.Slot): Boolean {
+        val s = startTime?.toLocalTime() ?: return false
+        val e = endTime?.toLocalTime() ?: return false
+        return s < slot.end && e > slot.begin
+    }
 }
 
 /** How a lesson differs from the permanent timetable. */
@@ -193,10 +208,16 @@ object TimetableGroups {
 
     /**
      * The lesson periods of the week (web Calendar.razor `Slots`): from the first to the last one used by
-     * [lessons], free periods in between included; lessons off the bell schedule still get a column.
+     * [lessons] or a school event, free periods in between included; lessons off the bell schedule still get a column.
      */
     fun slots(data: TimetableWeekData, lessons: List<TimetableLesson>): List<Slot> {
-        val starts = lessons.mapNotNull { it.startTime?.toLocalTime() }.toSet()
+        val events = data.days.flatMap { it.events }
+        val eventStarts = data.hours.mapNotNull { h ->
+            val b = h.beginTime ?: return@mapNotNull null
+            val e = h.endTime ?: return@mapNotNull null
+            b.takeIf { events.any { it.overlaps(Slot(h.caption, b, e)) } }
+        }
+        val starts = lessons.mapNotNull { it.startTime?.toLocalTime() }.toSet() + eventStarts
         if (starts.isEmpty()) return emptyList()
         val min = starts.min()
         val max = starts.max()
@@ -243,26 +264,70 @@ object TimetableEvents {
         events.filter { !it.isDayOff() && isTimed(it, zone) && it.start(zone) < end && it.end(zone) > start }
             .sortedBy { it.start(zone) }
 
-    /** One event drawn across neighbouring periods [first]..[first]+[count]-1; [lane] stacks overlapping ones. */
-    data class Span(val event: Event, val first: Int, val count: Int, val lane: Int)
+    /**
+     * One event drawn across neighbouring periods [first]..[first]+[count]-1; [lane] stacks overlapping ones.
+     * Holds either a calendar [event] or a [school] event from Bakaláři.
+     */
+    data class Span(val event: Event?, val first: Int, val count: Int, val lane: Int, val school: TimetableDayEvent? = null)
 
     /**
      * Timed events of [day] that cover two or more [slots] (e.g. a test over a double lesson): drawn once across
-     * them instead of once per lesson (web Calendar.razor `EventSpans`).
+     * them instead of once per lesson (web Calendar.razor `EventSpans`). [school] events take the first lanes and
+     * are drawn even over a single period.
      */
-    fun spans(events: List<Event>, day: LocalDate, slots: List<TimetableGroups.Slot>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Span> {
+    fun spans(
+        events: List<Event>,
+        day: LocalDate,
+        slots: List<TimetableGroups.Slot>,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        school: List<TimetableDayEvent> = emptyList()
+    ): List<Span> {
         val spans = mutableListOf<Span>()
         val laneEnds = mutableListOf<Int>()
-        events.filter { !it.isDayOff() && isTimed(it, zone) }.sortedBy { it.start(zone) }.forEach { e ->
-            val hit = slots.indices.filter { i -> during(listOf(e), day.atTime(slots[i].begin), day.atTime(slots[i].end), zone).isNotEmpty() }
-            if (hit.size < 2) return@forEach
-            val first = hit.first()
-            val last = hit.last()
+        fun add(event: Event?, schoolEvent: TimetableDayEvent?, first: Int, last: Int) {
             var lane = laneEnds.indexOfFirst { it < first }
             if (lane < 0) { lane = laneEnds.size; laneEnds += last } else laneEnds[lane] = last
-            spans += Span(e, first, last - first + 1, lane)
+            spans += Span(event, first, last - first + 1, lane, schoolEvent)
+        }
+        school.forEach { s ->
+            val hit = slots.indices.filter { s.overlaps(slots[it]) }
+            if (hit.isNotEmpty()) add(null, s, hit.first(), hit.last())
+        }
+        events.filter { !it.isDayOff() && isTimed(it, zone) }.sortedBy { it.start(zone) }.forEach { e ->
+            val hit = slots.indices.filter { i -> during(listOf(e), day.atTime(slots[i].begin), day.atTime(slots[i].end), zone).isNotEmpty() }
+            if (hit.size >= 2) add(e, null, hit.first(), hit.last())
         }
         return spans
+    }
+
+    /** A cancelled or moved lesson under a school event is not shown; the event stands there instead. */
+    fun hidden(day: TimetableDay, lesson: TimetableLesson): Boolean {
+        val s = lesson.startTime ?: return false
+        val e = lesson.endTime ?: return false
+        return lesson.changeKind.isGone && day.events.any { ev ->
+            val from = ev.startTime
+            val to = ev.endTime
+            from != null && to != null && from < e && to > s
+        }
+    }
+
+    /**
+     * The school event spans drawn like a holiday: no lesson of [shown], calendar event or other span is left
+     * in their periods.
+     */
+    fun blocks(
+        spans: List<Span>,
+        shown: List<TimetableLesson>,
+        events: List<Event>,
+        day: LocalDate,
+        slots: List<TimetableGroups.Slot>,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    ): List<Span> = spans.filter { sp ->
+        val periods = slots.subList(sp.first, sp.first + sp.count)
+        sp.school != null &&
+            shown.none { l -> !l.changeKind.isGone && periods.any { it.begin == l.startTime?.toLocalTime() } } &&
+            during(events, day.atTime(periods.first().begin), day.atTime(periods.last().end), zone).isEmpty() &&
+            spans.none { it !== sp && it.first < sp.first + sp.count && sp.first < it.first + it.count }
     }
 
     /**
